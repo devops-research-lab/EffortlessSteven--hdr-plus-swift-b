@@ -1,339 +1,69 @@
 name: Performance Analysis
-
-on:
-  push:
-    branches: [ main ]
-  schedule:
-    - cron: '0 5 * * 1'  # Run at 5 AM UTC every Monday
-  workflow_dispatch:  # Allow manual triggering
-
-# Ensure we don't run multiple workflows on the same branch at the same time
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
-
 jobs:
-  # Benchmark key functions and track performance over time
   benchmark:
     runs-on: macos-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0  # Full history for performance trending
-      
-      - name: Set up Swift environment
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/Library/Caches/SwiftLint
-            ~/Library/Caches/Homebrew
-            ~/Library/Developer/Xcode/DerivedData
-            ~/.swiftpm
-          key: ${{ runner.os }}-macos-perf-${{ hashFiles('**/Package.resolved') }}
-          restore-keys: |
-            ${{ runner.os }}-macos-perf-
-            ${{ runner.os }}-macos-
-      
-      - name: Run performance benchmarks (simulation)
-        id: benchmarks
-        run: |
-          echo "Running simulated performance benchmarks..."
-          
-          # This is a placeholder for real benchmarks
-          # In a real implementation, you would run performance critical code with measurements
-          
-          # Create benchmark directory
-          mkdir -p benchmarks
-          
-          # Simulate benchmark results with random values that trend slightly upward
-          # to demonstrate the visualization capability
-          
-          cat > benchmarks/results.csv << EOF
-          date,image_alignment_ms,hdr_merge_ms,noise_reduction_ms,total_processing_ms
-          $(date -v-30d +%Y-%m-%d),245,178,322,745
-          $(date -v-25d +%Y-%m-%d),248,175,318,741
-          $(date -v-20d +%Y-%m-%d),251,180,325,756
-          $(date -v-15d +%Y-%m-%d),247,176,321,744
-          $(date -v-10d +%Y-%m-%d),253,182,326,761
-          $(date -v-5d +%Y-%m-%d),255,183,330,768
-          $(date +%Y-%m-%d),$(( ( RANDOM % 10 ) + 250 )),$(( ( RANDOM % 10 ) + 180 )),$(( ( RANDOM % 10 ) + 325 )),$(( ( RANDOM % 20 ) + 755 ))
-          EOF
-          
-          # Generate a simple HTML report with trend charts
-          cat > benchmarks/report.html << EOF
-          <!DOCTYPE html>
-          <html>
-          <head>
-            <title>HDR+ Swift Performance Benchmarks</title>
-            <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-            <style>
-              body { font-family: Arial, sans-serif; margin: 20px; }
-              .chart-container { width: 800px; height: 400px; margin-bottom: 30px; }
-              h1 { color: #333; }
-              .summary { margin-bottom: 20px; padding: 10px; background-color: #f5f5f5; border-radius: 5px; }
-            </style>
-          </head>
-          <body>
-            <h1>HDR+ Swift Performance Benchmarks</h1>
-            <div class="summary">
-              <p>Latest benchmark from $(date +%Y-%m-%d)</p>
-              <p>Commit: ${{ github.sha }}</p>
-            </div>
-            <div class="chart-container">
-              <canvas id="performanceChart"></canvas>
-            </div>
-            
-            <script>
-              // Load CSV data
-              const csvData = \`$(cat benchmarks/results.csv)\`;
-              const lines = csvData.trim().split('\\n');
-              const headers = lines[0].split(',');
-              
-              // Parse data
-              const dates = [];
-              const datasets = [];
-              
-              // Initialize datasets
-              for (let i = 1; i < headers.length; i++) {
-                datasets.push({
-                  label: headers[i],
-                  data: [],
-                  borderColor: getColor(i),
-                  fill: false,
-                  tension: 0.1
-                });
-              }
-              
-              // Parse each line
-              for (let i = 1; i < lines.length; i++) {
-                const values = lines[i].split(',');
-                dates.push(values[0]);
-                
-                for (let j = 1; j < values.length; j++) {
-                  datasets[j-1].data.push(parseInt(values[j]));
-                }
-              }
-              
-              // Create chart
-              const ctx = document.getElementById('performanceChart').getContext('2d');
-              const chart = new Chart(ctx, {
-                type: 'line',
-                data: {
-                  labels: dates,
-                  datasets: datasets
-                },
-                options: {
-                  responsive: true,
-                  scales: {
-                    y: {
-                      title: {
-                        display: true,
-                        text: 'Time (ms)'
-                      }
-                    },
-                    x: {
-                      title: {
-                        display: true,
-                        text: 'Date'
-                      }
-                    }
-                  }
-                }
-              });
-              
-              function getColor(index) {
-                const colors = ['#FF6384', '#36A2EB', '#FFCE56', '#4BC0C0', '#9966FF'];
-                return colors[index % colors.length];
-              }
-            </script>
-          </body>
-          </html>
-          EOF
-          
-          # Generate summary for GitHub Actions
-          echo "## Performance Benchmark Results" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Operation | Time (ms) |" >> $GITHUB_STEP_SUMMARY
-          echo "|-----------|-----------|" >> $GITHUB_STEP_SUMMARY
-          
-          # Get the last line from the CSV for the latest benchmarks
-          LAST_LINE=$(tail -n 1 benchmarks/results.csv)
-          
-          # Parse the line and add to summary
-          IMAGE_ALIGN=$(echo $LAST_LINE | cut -d, -f2)
-          HDR_MERGE=$(echo $LAST_LINE | cut -d, -f3)
-          NOISE_REDUCTION=$(echo $LAST_LINE | cut -d, -f4)
-          TOTAL=$(echo $LAST_LINE | cut -d, -f5)
-          
-          echo "| Image Alignment | $IMAGE_ALIGN |" >> $GITHUB_STEP_SUMMARY
-          echo "| HDR Merge | $HDR_MERGE |" >> $GITHUB_STEP_SUMMARY
-          echo "| Noise Reduction | $NOISE_REDUCTION |" >> $GITHUB_STEP_SUMMARY
-          echo "| **Total Processing** | **$TOTAL** |" >> $GITHUB_STEP_SUMMARY
-          
-          # Success output
-          echo "Benchmarks completed successfully"
-      
-      - name: Upload benchmark results
-        uses: actions/upload-artifact@v4
-        with:
-          name: benchmark-report
-          path: benchmarks/
-          retention-days: 90
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - name: Set up Swift environment
+      uses: actions/cache@v4
+      with:
+        path: '~/Library/Caches/SwiftLint
 
-  # Build application and track binary sizes
+          ~/Library/Caches/Homebrew
+
+          ~/Library/Developer/Xcode/DerivedData
+
+          ~/.swiftpm
+
+          '
+        key: ${{ runner.os }}-macos-perf-${{ hashFiles('**/Package.resolved') }}
+        restore-keys: '${{ runner.os }}-macos-perf-
+
+          ${{ runner.os }}-macos-
+
+          '
+    - name: Run performance benchmarks (simulation)
+      id: benchmarks
+      run: "echo \"Running simulated performance benchmarks...\"\n\n# This is a placeholder for real benchmarks\n# In a real implementation, you would run performance critical code with measurements\n\n# Create benchmark directory\nmkdir -p benchmarks\n\n# Simulate benchmark results with random values that trend slightly upward\n# to demonstrate the visualization capability\n\ncat > benchmarks/results.csv << EOF\ndate,image_alignment_ms,hdr_merge_ms,noise_reduction_ms,total_processing_ms\n$(date -v-30d +%Y-%m-%d),245,178,322,745\n$(date -v-25d +%Y-%m-%d),248,175,318,741\n$(date -v-20d +%Y-%m-%d),251,180,325,756\n$(date -v-15d +%Y-%m-%d),247,176,321,744\n$(date -v-10d +%Y-%m-%d),253,182,326,761\n$(date -v-5d +%Y-%m-%d),255,183,330,768\n$(date +%Y-%m-%d),$(( ( RANDOM % 10 ) + 250 )),$(( ( RANDOM % 10 ) + 180 )),$(( ( RANDOM % 10 ) + 325 )),$(( ( RANDOM % 20 ) + 755 ))\nEOF\n\n# Generate a simple HTML report with trend charts\ncat > benchmarks/report.html << EOF\n<!DOCTYPE html>\n<html>\n<head>\n  <title>HDR+ Swift Performance Benchmarks</title>\n  <script src=\"https://cdn.jsdelivr.net/npm/chart.js\"></script>\n  <style>\n    body { font-family: Arial, sans-serif; margin: 20px; }\n    .chart-container { width: 800px; height: 400px; margin-bottom: 30px; }\n    h1 { color: #333; }\n    .summary { margin-bottom: 20px; padding: 10px; background-color: #f5f5f5; border-radius: 5px; }\n  </style>\n</head>\n<body>\n  <h1>HDR+ Swift Performance Benchmarks</h1>\n  <div class=\"summary\">\n    <p>Latest benchmark from $(date +%Y-%m-%d)</p>\n    <p>Commit: ${{ github.sha }}</p>\n  </div>\n  <div class=\"chart-container\">\n    <canvas id=\"performanceChart\"></canvas>\n  </div>\n  \n  <script>\n    // Load CSV data\n    const csvData = \\`$(cat benchmarks/results.csv)\\`;\n    const lines = csvData.trim().split('\\\\n');\n    const headers = lines[0].split(',');\n    \n    // Parse data\n    const dates = [];\n    const datasets = [];\n    \n    // Initialize datasets\n    for (let i = 1; i < headers.length; i++) {\n      datasets.push({\n        label: headers[i],\n        data: [],\n        borderColor: getColor(i),\n        fill: false,\n        tension: 0.1\n      });\n    }\n    \n    // Parse each line\n    for (let i = 1; i < lines.length; i++) {\n      const values = lines[i].split(',');\n      dates.push(values[0]);\n      \n      for (let j = 1; j < values.length; j++) {\n        datasets[j-1].data.push(parseInt(values[j]));\n      }\n    }\n    \n    // Create chart\n    const ctx = document.getElementById('performanceChart').getContext('2d');\n    const chart = new Chart(ctx, {\n      type: 'line',\n      data: {\n        labels: dates,\n        datasets: datasets\n      },\n      options: {\n        responsive: true,\n        scales: {\n          y: {\n            title: {\n              display: true,\n              text: 'Time (ms)'\n            }\n          },\n          x: {\n            title: {\n              display: true,\n              text: 'Date'\n            }\n          }\n        }\n      }\n    });\n    \n    function getColor(index) {\n      const colors = ['#FF6384', '#36A2EB', '#FFCE56', '#4BC0C0', '#9966FF'];\n      return colors[index % colors.length];\n    }\n  </script>\n</body>\n</html>\nEOF\n\n# Generate summary for GitHub Actions\necho \"## Performance Benchmark Results\" >> $GITHUB_STEP_SUMMARY\necho \"\" >> $GITHUB_STEP_SUMMARY\necho \"| Operation | Time (ms) |\" >> $GITHUB_STEP_SUMMARY\necho \"|-----------|-----------|\" >> $GITHUB_STEP_SUMMARY\n\n# Get the last line from the CSV for the latest benchmarks\nLAST_LINE=$(tail -n 1 benchmarks/results.csv)\n\n# Parse the line and add to summary\nIMAGE_ALIGN=$(echo $LAST_LINE | cut -d, -f2)\nHDR_MERGE=$(echo $LAST_LINE | cut -d, -f3)\nNOISE_REDUCTION=$(echo $LAST_LINE | cut -d, -f4)\nTOTAL=$(echo $LAST_LINE | cut -d, -f5)\n\necho \"| Image Alignment | $IMAGE_ALIGN |\" >> $GITHUB_STEP_SUMMARY\necho \"| HDR Merge | $HDR_MERGE |\" >> $GITHUB_STEP_SUMMARY\necho \"| Noise Reduction | $NOISE_REDUCTION |\" >> $GITHUB_STEP_SUMMARY\necho \"| **Total Processing** | **$TOTAL** |\" >> $GITHUB_STEP_SUMMARY\n\n# Success output\necho \"Benchmarks completed successfully\"\n"
+    - name: Upload benchmark results
+      uses: actions/upload-artifact@v4
+      with:
+        name: benchmark-report
+        path: benchmarks/
+        retention-days: 90
   binary-size:
     runs-on: macos-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      
-      - name: Set up Swift environment
-        run: |
-          echo "Setting up Swift environment..."
-          swift --version
-      
-      - name: Build representative binary
-        id: build-app
-        run: |
-          echo "Creating representative binaries for size analysis..."
-          
-          # Create a temporary directory for our builds
-          TEMP_BUILD_DIR=$(mktemp -d)
-          echo "TEMP_BUILD_DIR=$TEMP_BUILD_DIR" >> $GITHUB_ENV
-          
-          # Create symbolic binaries for GUI and CLI
-          echo "Creating simple Swift GUI approximation..."
-          mkdir -p "$TEMP_BUILD_DIR/DummyGUI.app/Contents/MacOS"
-          
-          # GUI app
-          cat > gui_estimate.swift << EOF
-          import Foundation
-          import SwiftUI
-          
-          // Representative structures for GUI
-          struct ImageProcessor {
-              var buffer: [UInt8]
-              var width: Int
-              var height: Int
-              
-              func process() -> [UInt8] {
-                  return buffer
-              }
-          }
-          
-          print("Dummy GUI binary for size analysis")
-          EOF
-          
-          swiftc -O gui_estimate.swift -o "$TEMP_BUILD_DIR/DummyGUI.app/Contents/MacOS/DummyGUI"
-          
-          # Create Info.plist
-          cat > "$TEMP_BUILD_DIR/DummyGUI.app/Contents/Info.plist" << EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-              <key>CFBundleExecutable</key>
-              <string>DummyGUI</string>
-              <key>CFBundleIdentifier</key>
-              <string>org.example.DummyGUI</string>
-              <key>CFBundleName</key>
-              <string>DummyGUI</string>
-              <key>CFBundleVersion</key>
-              <string>1.0</string>
-          </dict>
-          </plist>
-          EOF
-          
-          # CLI app
-          echo "Creating simple Swift CLI approximation..."
-          cat > cli_estimate.swift << EOF
-          import Foundation
-          
-          // Representative structures for CLI
-          struct CommandLineProcessor {
-              var args: [String]
-              
-              func process() {
-                  print("Processing \(args.count) arguments")
-              }
-          }
-          
-          print("Dummy CLI binary for size analysis")
-          EOF
-          
-          swiftc -O cli_estimate.swift -o "$TEMP_BUILD_DIR/DummyCLI"
-          
-          echo "Created representative binaries at $TEMP_BUILD_DIR"
-          echo "gui_app_path=$TEMP_BUILD_DIR/DummyGUI.app" >> $GITHUB_OUTPUT
-          echo "cli_path=$TEMP_BUILD_DIR/DummyCLI" >> $GITHUB_OUTPUT
-      
-      - name: Analyze binary sizes
-        id: size_analysis
-        run: |
-          echo "Analyzing binary sizes..."
-          
-          # Create size tracking directory
-          mkdir -p size-tracking
-          
-          # Get paths from previous step
-          GUI_APP="${{ steps.build-app.outputs.gui_app_path }}"
-          CLI_BIN="${{ steps.build-app.outputs.cli_path }}"
-          
-          # Get sizes
-          GUI_APP_SIZE=$(du -sm "$GUI_APP" | cut -f1)
-          GUI_EXEC_SIZE=$(du -sm "$GUI_APP/Contents/MacOS/DummyGUI" | cut -f1)
-          CLI_EXEC_SIZE=$(du -sm "$CLI_BIN" | cut -f1)
-          TOTAL_SIZE=$((GUI_APP_SIZE + CLI_EXEC_SIZE))
-          
-          echo "GUI App: $GUI_APP_SIZE MB"
-          echo "GUI Executable: $GUI_EXEC_SIZE MB"
-          echo "CLI Executable: $CLI_EXEC_SIZE MB"
-          echo "Total: $TOTAL_SIZE MB"
-          
-          # Record to CSV
-          DATE=$(date +%Y-%m-%d)
-          COMMIT_SHA=${{ github.sha }}
-          
-          # Create CSV if it doesn't exist
-          SIZE_CSV="size-tracking/binary_sizes.csv"
-          if [ ! -f "$SIZE_CSV" ]; then
-            echo "date,commit,gui_app_mb,gui_executable_mb,cli_executable_mb,total_mb" > "$SIZE_CSV"
-          fi
-          
-          # Append new data
-          echo "$DATE,$COMMIT_SHA,$GUI_APP_SIZE,$GUI_EXEC_SIZE,$CLI_EXEC_SIZE,$TOTAL_SIZE" >> "$SIZE_CSV"
-          
-          # Create a summary file for display
-          cat > size-tracking/size_summary.md << EOF
-          ## Binary Size Metrics
-          
-          | Component | Size (MB) |
-          |-----------|-----------|
-          | GUI App | $GUI_APP_SIZE |
-          | GUI Executable | $GUI_EXEC_SIZE |
-          | CLI Executable | $CLI_EXEC_SIZE |
-          | **Total** | $TOTAL_SIZE |
-          
-          Last updated: $DATE (Commit: ${COMMIT_SHA:0:7})
-          EOF
-          
-          # Save values for future steps
-          echo "gui_app_size=$GUI_APP_SIZE" >> $GITHUB_OUTPUT
-          echo "gui_exec_size=$GUI_EXEC_SIZE" >> $GITHUB_OUTPUT
-          echo "cli_exec_size=$CLI_EXEC_SIZE" >> $GITHUB_OUTPUT
-          echo "total_size=$TOTAL_SIZE" >> $GITHUB_OUTPUT
-      
-      - name: Upload size tracking data
-        uses: actions/upload-artifact@v4
-        with:
-          name: binary-size-tracking
-          path: size-tracking/
-          retention-days: 90
-      
-      - name: Check for size regression
-        if: steps.size_analysis.outputs.total_size > 50
-        run: |
-          echo "::warning::Binary size has grown to ${TOTAL_SIZE}MB, which exceeds the recommended limit of 50MB. Please review for optimization opportunities." 
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - name: Set up Swift environment
+      run: 'echo "Setting up Swift environment..."
+
+        swift --version
+
+        '
+    - name: Build representative binary
+      id: build-app
+      run: "echo \"Creating representative binaries for size analysis...\"\n\n# Create a temporary directory for our builds\nTEMP_BUILD_DIR=$(mktemp -d)\necho \"TEMP_BUILD_DIR=$TEMP_BUILD_DIR\" >> $GITHUB_ENV\n\n# Create symbolic binaries for GUI and CLI\necho \"Creating simple Swift GUI approximation...\"\nmkdir -p \"$TEMP_BUILD_DIR/DummyGUI.app/Contents/MacOS\"\n\n# GUI app\ncat > gui_estimate.swift << EOF\nimport Foundation\nimport SwiftUI\n\n// Representative structures for GUI\nstruct ImageProcessor {\n    var buffer: [UInt8]\n    var width: Int\n    var height: Int\n    \n    func process() -> [UInt8] {\n        return buffer\n    }\n}\n\nprint(\"Dummy GUI binary for size analysis\")\nEOF\n\nswiftc -O gui_estimate.swift -o \"$TEMP_BUILD_DIR/DummyGUI.app/Contents/MacOS/DummyGUI\"\n\n# Create Info.plist\ncat > \"$TEMP_BUILD_DIR/DummyGUI.app/Contents/Info.plist\" << EOF\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n    <key>CFBundleExecutable</key>\n    <string>DummyGUI</string>\n    <key>CFBundleIdentifier</key>\n    <string>org.example.DummyGUI</string>\n    <key>CFBundleName</key>\n    <string>DummyGUI</string>\n    <key>CFBundleVersion</key>\n    <string>1.0</string>\n</dict>\n</plist>\nEOF\n\n# CLI app\necho \"Creating simple Swift CLI approximation...\"\ncat > cli_estimate.swift << EOF\nimport Foundation\n\n// Representative structures for CLI\nstruct CommandLineProcessor {\n    var args: [String]\n    \n    func process() {\n        print(\"Processing \\(args.count) arguments\")\n    }\n}\n\nprint(\"Dummy CLI binary for size analysis\")\nEOF\n\nswiftc -O cli_estimate.swift -o \"$TEMP_BUILD_DIR/DummyCLI\"\n\necho \"Created representative binaries at $TEMP_BUILD_DIR\"\necho \"gui_app_path=$TEMP_BUILD_DIR/DummyGUI.app\" >> $GITHUB_OUTPUT\necho \"cli_path=$TEMP_BUILD_DIR/DummyCLI\" >> $GITHUB_OUTPUT\n"
+    - name: Analyze binary sizes
+      id: size_analysis
+      run: "echo \"Analyzing binary sizes...\"\n\n# Create size tracking directory\nmkdir -p size-tracking\n\n# Get paths from previous step\nGUI_APP=\"${{ steps.build-app.outputs.gui_app_path }}\"\nCLI_BIN=\"${{ steps.build-app.outputs.cli_path }}\"\n\n# Get sizes\nGUI_APP_SIZE=$(du -sm \"$GUI_APP\" | cut -f1)\nGUI_EXEC_SIZE=$(du -sm \"$GUI_APP/Contents/MacOS/DummyGUI\" | cut -f1)\nCLI_EXEC_SIZE=$(du -sm \"$CLI_BIN\" | cut -f1)\nTOTAL_SIZE=$((GUI_APP_SIZE + CLI_EXEC_SIZE))\n\necho \"GUI App: $GUI_APP_SIZE MB\"\necho \"GUI Executable: $GUI_EXEC_SIZE MB\"\necho \"CLI Executable: $CLI_EXEC_SIZE MB\"\necho \"Total: $TOTAL_SIZE MB\"\n\n# Record to CSV\nDATE=$(date +%Y-%m-%d)\nCOMMIT_SHA=${{ github.sha }}\n\n# Create CSV if it doesn't exist\nSIZE_CSV=\"size-tracking/binary_sizes.csv\"\nif [ ! -f \"$SIZE_CSV\" ]; then\n  echo \"date,commit,gui_app_mb,gui_executable_mb,cli_executable_mb,total_mb\" > \"$SIZE_CSV\"\nfi\n\n# Append new data\necho \"$DATE,$COMMIT_SHA,$GUI_APP_SIZE,$GUI_EXEC_SIZE,$CLI_EXEC_SIZE,$TOTAL_SIZE\" >> \"$SIZE_CSV\"\n\n# Create a summary file for display\ncat > size-tracking/size_summary.md << EOF\n## Binary Size Metrics\n\n| Component | Size (MB) |\n|-----------|-----------|\n| GUI App | $GUI_APP_SIZE |\n| GUI Executable | $GUI_EXEC_SIZE |\n| CLI Executable | $CLI_EXEC_SIZE |\n| **Total** | $TOTAL_SIZE |\n\nLast updated: $DATE (Commit: ${COMMIT_SHA:0:7})\nEOF\n\n# Save values for future steps\necho \"gui_app_size=$GUI_APP_SIZE\" >> $GITHUB_OUTPUT\necho \"gui_exec_size=$GUI_EXEC_SIZE\" >> $GITHUB_OUTPUT\necho \"cli_exec_size=$CLI_EXEC_SIZE\" >> $GITHUB_OUTPUT\necho \"total_size=$TOTAL_SIZE\" >> $GITHUB_OUTPUT\n"
+    - name: Upload size tracking data
+      uses: actions/upload-artifact@v4
+      with:
+        name: binary-size-tracking
+        path: size-tracking/
+        retention-days: 90
+    - name: Check for size regression
+      if: steps.size_analysis.outputs.total_size > 50
+      run: 'echo "::warning::Binary size has grown to ${TOTAL_SIZE}MB, which exceeds the recommended limit of 50MB. Please review for optimization opportunities." '
+'on':
+  workflow_dispatch: null

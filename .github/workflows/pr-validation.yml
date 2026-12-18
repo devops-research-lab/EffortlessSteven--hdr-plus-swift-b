@@ -1,274 +1,90 @@
 name: PR Validation
-
-on:
-  pull_request:
-    branches: [ main ]
-
 jobs:
-  # Verify PR title follows conventional commits format
   pr-title-check:
     runs-on: ubuntu-22.04
     steps:
-      - name: Check PR title
-        uses: amannn/action-semantic-pull-request@v5
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          types: |
-            feat
-            fix
-            docs
-            style
-            refactor
-            perf
-            test
-            build
-            ci
-            chore
-            revert
-          requireScope: false
-          subjectPattern: ^(?![A-Z]).+$
-          subjectPatternError: |
-            The subject must start with a lowercase letter.
-            
-            Examples:
-              - feat: add new feature
-              - fix: resolve critical bug
-              - docs: improve documentation
-  
-  # Analyze PR content and provide feedback
+    - name: Check PR title
+      uses: amannn/action-semantic-pull-request@v5
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      with:
+        types: 'feat
+
+          fix
+
+          docs
+
+          style
+
+          refactor
+
+          perf
+
+          test
+
+          build
+
+          ci
+
+          chore
+
+          revert
+
+          '
+        requireScope: false
+        subjectPattern: ^(?![A-Z]).+$
+        subjectPatternError: "The subject must start with a lowercase letter.\n\nExamples:\n  - feat: add new feature\n  - fix: resolve critical bug\n  - docs: improve documentation\n"
   pr-analysis:
     runs-on: ubuntu-22.04
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      
-      - name: Analyze PR size
-        id: pr_size
-        uses: actions/github-script@v7
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          script: |
-            const { data: files } = await github.rest.pulls.listFiles({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: context.issue.number
-            });
-            
-            let totalChanges = 0;
-            let fileCount = files.length;
-            let fileTypes = new Set();
-            let largeFiles = [];
-            
-            files.forEach(file => {
-              const changes = file.additions + file.deletions;
-              totalChanges += changes;
-              fileTypes.add(file.filename.split('.').pop());
-              
-              if (changes > 300) {
-                largeFiles.push({name: file.filename, changes});
-              }
-            });
-            
-            // Determine the size category
-            let sizeCategory = '';
-            if (totalChanges < 100) sizeCategory = 'xs';
-            else if (totalChanges < 300) sizeCategory = 'small';
-            else if (totalChanges < 1000) sizeCategory = 'medium';
-            else if (totalChanges < 2000) sizeCategory = 'large';
-            else sizeCategory = 'xl';
-            
-            core.setOutput('size_category', sizeCategory);
-            core.setOutput('total_changes', totalChanges);
-            core.setOutput('file_count', fileCount);
-            
-            // Create a pull request comment with analysis
-            let comment = '## PR Analysis\n\n';
-            comment += '| Metric | Value |\n';
-            comment += '|--------|-------|\n';
-            comment += `| Size | ${sizeCategory.toUpperCase()} (${totalChanges} lines changed) |\n`;
-            comment += `| Files Changed | ${fileCount} |\n`;
-            comment += `| File Types | ${Array.from(fileTypes).join(', ')} |\n`;
-            
-            // Add recommendations based on size
-            comment += '\n### Recommendations\n\n';
-            
-            if (sizeCategory === 'large' || sizeCategory === 'xl') {
-              comment += '- 🔍 **Consider breaking this PR into smaller ones**\n';
-              comment += '- 👥 **Request careful review** from experienced reviewers\n';
-            }
-            
-            if (largeFiles.length > 0) {
-              comment += '\n### Large Files\n\n';
-              comment += 'The following files have significant changes and may need extra attention:\n';
-              largeFiles.forEach(file => {
-                comment += `- \`${file.name}\` (${file.changes} lines)\n`;
-              });
-            }
-            
-            github.rest.issues.createComment({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              body: comment
-            });
-            
-            // Add a label based on size
-            github.rest.issues.addLabels({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              labels: [`size/${sizeCategory}`]
-            });
-
-      - name: Get PR Files
-        id: pr_files
-        uses: actions/github-script@v7
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          script: |
-            const { data: files } = await github.rest.pulls.listFiles({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: context.issue.number
-            });
-            
-            const swiftFiles = files.filter(file => file.filename.endsWith('.swift'));
-            const hasSwiftFiles = swiftFiles.length > 0;
-            
-            core.setOutput('has_swift_files', hasSwiftFiles ? 'true' : 'false');
-            
-            // Check if any tests were modified
-            const testFiles = files.filter(file => file.filename.includes('test') || file.filename.includes('Test'));
-            core.setOutput('has_test_files', testFiles.length > 0 ? 'true' : 'false');
-            
-            // Check if documentation was updated
-            const docFiles = files.filter(file => 
-              file.filename.endsWith('.md') || 
-              file.filename.includes('doc') || 
-              file.filename.includes('Doc')
-            );
-            core.setOutput('has_doc_files', docFiles.length > 0 ? 'true' : 'false');
-            
-            return {files: files.map(f => f.filename)};
-      
-      - name: Provide test suggestions
-        if: steps.pr_files.outputs.has_swift_files == 'true' && steps.pr_files.outputs.has_test_files == 'false'
-        uses: actions/github-script@v7
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          script: |
-            github.rest.issues.createComment({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              body: '## Test Coverage Reminder\n\n' +
-                   'This PR modifies Swift code but doesn\'t appear to include test updates.\n' +
-                   'Consider adding tests to cover the new functionality or modifications.\n\n' +
-                   'Good test coverage helps ensure:\n' +
-                   '- Your code works as expected\n' +
-                   '- Future changes don\'t break your implementation\n' +
-                   '- Others understand how to use your code\n\n' +
-                   'If you believe tests aren\'t needed for this change, please comment explaining why.'
-            });
-      
-      - name: Provide documentation suggestions
-        if: steps.pr_files.outputs.has_swift_files == 'true' && steps.pr_files.outputs.has_doc_files == 'false'
-        uses: actions/github-script@v7
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          script: |
-            github.rest.issues.createComment({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              body: '## Documentation Reminder\n\n' +
-                   'This PR modifies Swift code but doesn\'t appear to include documentation updates.\n' +
-                   'Consider updating documentation if your changes:\n' +
-                   '- Modify public interfaces\n' +
-                   '- Change behavior that users rely on\n' +
-                   '- Add new features\n' +
-                   '- Fix notable bugs\n\n' +
-                   'Good documentation helps other developers understand how to use your code effectively.'
-            });
-  
-  # Comment on pull requests with build status
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - name: Analyze PR size
+      id: pr_size
+      uses: actions/github-script@v7
+      with:
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+        script: "const { data: files } = await github.rest.pulls.listFiles({\n  owner: context.repo.owner,\n  repo: context.repo.repo,\n  pull_number: context.issue.number\n});\n\nlet totalChanges = 0;\nlet fileCount = files.length;\nlet fileTypes = new Set();\nlet largeFiles = [];\n\nfiles.forEach(file => {\n  const changes = file.additions + file.deletions;\n  totalChanges += changes;\n  fileTypes.add(file.filename.split('.').pop());\n  \n  if (changes > 300) {\n    largeFiles.push({name: file.filename, changes});\n  }\n});\n\n// Determine the size category\nlet sizeCategory = '';\nif (totalChanges < 100) sizeCategory = 'xs';\nelse if (totalChanges < 300) sizeCategory = 'small';\nelse if (totalChanges < 1000) sizeCategory = 'medium';\nelse if (totalChanges < 2000) sizeCategory = 'large';\nelse sizeCategory = 'xl';\n\ncore.setOutput('size_category', sizeCategory);\ncore.setOutput('total_changes', totalChanges);\ncore.setOutput('file_count', fileCount);\n\n// Create a pull request comment with analysis\nlet comment = '## PR Analysis\\n\\n';\ncomment += '| Metric | Value |\\n';\ncomment += '|--------|-------|\\n';\ncomment += `| Size | ${sizeCategory.toUpperCase()} (${totalChanges} lines changed) |\\n`;\ncomment += `| Files Changed | ${fileCount} |\\n`;\ncomment += `| File Types | ${Array.from(fileTypes).join(', ')} |\\n`;\n\n// Add recommendations based on size\ncomment += '\\n### Recommendations\\n\\n';\n\nif (sizeCategory === 'large' || sizeCategory === 'xl') {\n  comment += '- \U0001F50D **Consider breaking this PR into smaller ones**\\n';\n  comment += '- \U0001F465 **Request careful review** from experienced reviewers\\n';\n}\n\nif (largeFiles.length > 0) {\n  comment += '\\n### Large Files\\n\\n';\n  comment += 'The following files have significant changes and may need extra attention:\\n';\n  largeFiles.forEach(file => {\n    comment += `- \\`${file.name}\\` (${file.changes} lines)\\n`;\n  });\n}\n\ngithub.rest.issues.createComment({\n  issue_number: context.issue.number,\n  owner: context.repo.owner,\n  repo: context.repo.repo,\n  body: comment\n});\n\n// Add a label based on size\ngithub.rest.issues.addLabels({\n  issue_number: context.issue.number,\n  owner: context.repo.owner,\n  repo: context.repo.repo,\n  labels: [`size/${sizeCategory}`]\n});\n"
+    - name: Get PR Files
+      id: pr_files
+      uses: actions/github-script@v7
+      with:
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+        script: "const { data: files } = await github.rest.pulls.listFiles({\n  owner: context.repo.owner,\n  repo: context.repo.repo,\n  pull_number: context.issue.number\n});\n\nconst swiftFiles = files.filter(file => file.filename.endsWith('.swift'));\nconst hasSwiftFiles = swiftFiles.length > 0;\n\ncore.setOutput('has_swift_files', hasSwiftFiles ? 'true' : 'false');\n\n// Check if any tests were modified\nconst testFiles = files.filter(file => file.filename.includes('test') || file.filename.includes('Test'));\ncore.setOutput('has_test_files', testFiles.length > 0 ? 'true' : 'false');\n\n// Check if documentation was updated\nconst docFiles = files.filter(file => \n  file.filename.endsWith('.md') || \n  file.filename.includes('doc') || \n  file.filename.includes('Doc')\n);\ncore.setOutput('has_doc_files', docFiles.length > 0 ? 'true' : 'false');\n\nreturn {files: files.map(f => f.filename)};\n"
+    - name: Provide test suggestions
+      if: steps.pr_files.outputs.has_swift_files == 'true' && steps.pr_files.outputs.has_test_files == 'false'
+      uses: actions/github-script@v7
+      with:
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+        script: "github.rest.issues.createComment({\n  issue_number: context.issue.number,\n  owner: context.repo.owner,\n  repo: context.repo.repo,\n  body: '## Test Coverage Reminder\\n\\n' +\n       'This PR modifies Swift code but doesn\\'t appear to include test updates.\\n' +\n       'Consider adding tests to cover the new functionality or modifications.\\n\\n' +\n       'Good test coverage helps ensure:\\n' +\n       '- Your code works as expected\\n' +\n       '- Future changes don\\'t break your implementation\\n' +\n       '- Others understand how to use your code\\n\\n' +\n       'If you believe tests aren\\'t needed for this change, please comment explaining why.'\n});\n"
+    - name: Provide documentation suggestions
+      if: steps.pr_files.outputs.has_swift_files == 'true' && steps.pr_files.outputs.has_doc_files == 'false'
+      uses: actions/github-script@v7
+      with:
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+        script: "github.rest.issues.createComment({\n  issue_number: context.issue.number,\n  owner: context.repo.owner,\n  repo: context.repo.repo,\n  body: '## Documentation Reminder\\n\\n' +\n       'This PR modifies Swift code but doesn\\'t appear to include documentation updates.\\n' +\n       'Consider updating documentation if your changes:\\n' +\n       '- Modify public interfaces\\n' +\n       '- Change behavior that users rely on\\n' +\n       '- Add new features\\n' +\n       '- Fix notable bugs\\n\\n' +\n       'Good documentation helps other developers understand how to use your code effectively.'\n});\n"
   pr-comment:
-    needs: [pr-analysis]
+    needs:
+    - pr-analysis
     runs-on: ubuntu-22.04
     steps:
-      - name: Wait for main build to complete
-        id: wait_for_build
-        run: |
-          # Simple implementation - in reality, there might be a more sophisticated way to check build status
-          # This is a placeholder and would need to be adapted to your actual needs
-          echo "Waiting for main build to complete before commenting status..."
-          sleep 10
-      
-      - name: Comment on PR
-        uses: actions/github-script@v7
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          script: |
-            // Check if there are recent workflow runs that contain build information
-            const { data: workflows } = await github.rest.actions.listWorkflowRuns({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              workflow_id: 'main.yml',
-              branch: context.payload.pull_request.head.ref,
-              event: 'pull_request',
-              per_page: 1
-            });
-            
-            let buildStatus = {
-              gui: "⏳ Pending",
-              cli: "⏳ Pending",
-              duration: "N/A"
-            };
-            
-            if (workflows.workflow_runs && workflows.workflow_runs.length > 0) {
-              const run = workflows.workflow_runs[0];
-              
-              if (run.status === 'completed') {
-                if (run.conclusion === 'success') {
-                  buildStatus = {
-                    gui: "✅ Success",
-                    cli: "✅ Success",
-                    duration: "Completed successfully"
-                  };
-                } else {
-                  buildStatus = {
-                    gui: "❌ Failed",
-                    cli: "❌ Failed",
-                    duration: "Build failed"
-                  };
-                }
-              } else if (run.status === 'in_progress') {
-                buildStatus = {
-                  gui: "🔄 In Progress",
-                  cli: "🔄 In Progress",
-                  duration: "Still running"
-                };
-              }
-            }
-            
-            const body = `## Build Status
-            
-            | Component | Status |
-            | --- | --- |
-            | GUI | ${buildStatus.gui} |
-            | CLI | ${buildStatus.cli} |
-            
-            ${buildStatus.duration}
-            
-            [View detailed logs](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/workflows/main.yml)
-            `;
-            
-            github.rest.issues.createComment({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              body: body
-            }); 
+    - name: Wait for main build to complete
+      id: wait_for_build
+      run: '# Simple implementation - in reality, there might be a more sophisticated way to check build status
+
+        # This is a placeholder and would need to be adapted to your actual needs
+
+        echo "Waiting for main build to complete before commenting status..."
+
+        sleep 10
+
+        '
+    - name: Comment on PR
+      uses: actions/github-script@v7
+      with:
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+        script: "// Check if there are recent workflow runs that contain build information\nconst { data: workflows } = await github.rest.actions.listWorkflowRuns({\n  owner: context.repo.owner,\n  repo: context.repo.repo,\n  workflow_id: 'main.yml',\n  branch: context.payload.pull_request.head.ref,\n  event: 'pull_request',\n  per_page: 1\n});\n\nlet buildStatus = {\n  gui: \"⏳ Pending\",\n  cli: \"⏳ Pending\",\n  duration: \"N/A\"\n};\n\nif (workflows.workflow_runs && workflows.workflow_runs.length > 0) {\n  const run = workflows.workflow_runs[0];\n  \n  if (run.status === 'completed') {\n    if (run.conclusion === 'success') {\n      buildStatus = {\n        gui: \"✅ Success\",\n        cli: \"✅ Success\",\n        duration: \"Completed successfully\"\n      };\n    } else {\n      buildStatus = {\n        gui: \"❌ Failed\",\n        cli: \"❌ Failed\",\n        duration: \"Build failed\"\n      };\n    }\n  } else if (run.status === 'in_progress') {\n    buildStatus = {\n      gui: \"\U0001F504 In Progress\",\n      cli: \"\U0001F504 In Progress\",\n      duration: \"Still running\"\n    };\n  }\n}\n\nconst body = `## Build Status\n\n| Component | Status |\n| --- | --- |\n| GUI | ${buildStatus.gui} |\n| CLI | ${buildStatus.cli} |\n\n${buildStatus.duration}\n\n[View detailed logs](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/workflows/main.yml)\n`;\n\ngithub.rest.issues.createComment({\n  issue_number: context.issue.number,\n  owner: context.repo.owner,\n  repo: context.repo.repo,\n  body: body\n}); "
+'on':
+  workflow_dispatch: null

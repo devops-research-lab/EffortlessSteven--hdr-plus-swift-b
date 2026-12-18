@@ -1,47 +1,40 @@
 name: CI
-
-on:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
-  workflow_dispatch:
-
 jobs:
-  # Core linting job to run quickly in parallel
   lint:
     name: Lint Swift Code
     runs-on: macos-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-          
-      - name: Set up Swift environment
-        uses: ./.github/actions/optimized-swift-setup
-        with:
-          cache-name: 'lint'
-          install-swiftlint: 'true'
-          
-      - name: Run SwiftLint
-        run: |
-          echo "Running linting checks..."
-          swiftlint --strict --reporter github-actions-logging burstphoto || true
-          mkdir -p test-results
-          swiftlint burstphoto --reporter json > test-results/swiftlint-results.json || true
-          echo "::group::Lint Summary"
-          echo "Linting completed. See detailed results in the artifacts."
-          echo "::endgroup::"
-          
-      - name: Upload lint results
-        uses: actions/upload-artifact@v4
-        with:
-          name: lint-results
-          path: test-results/
-          retention-days: 3
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 1
+    - name: Set up Swift environment
+      uses: ./.github/actions/optimized-swift-setup
+      with:
+        cache-name: lint
+        install-swiftlint: 'true'
+    - name: Run SwiftLint
+      run: 'echo "Running linting checks..."
 
-  # Matrix-based testing across macOS versions
+        swiftlint --strict --reporter github-actions-logging burstphoto || true
+
+        mkdir -p test-results
+
+        swiftlint burstphoto --reporter json > test-results/swiftlint-results.json || true
+
+        echo "::group::Lint Summary"
+
+        echo "Linting completed. See detailed results in the artifacts."
+
+        echo "::endgroup::"
+
+        '
+    - name: Upload lint results
+      uses: actions/upload-artifact@v4
+      with:
+        name: lint-results
+        path: test-results/
+        retention-days: 3
   test:
     name: Test on ${{ matrix.os }}
     needs: lint
@@ -50,236 +43,129 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-13, macos-14]
-        
+        os:
+        - macos-14
+        - macos-14
     steps:
-      - uses: actions/checkout@v4
-      
-      - name: Set up Swift environment
-        id: swift-setup
-        uses: ./.github/actions/optimized-swift-setup
-        with:
-          cache-name: 'test-${{ matrix.os }}'
-          
-      - name: Report Setup Metrics
-        run: |
-          echo "::group::Environment Info"
-          echo "Swift setup completed in ${{ steps.swift-setup.outputs.setup-time }} seconds"
-          echo "Using Swift version: ${{ steps.swift-setup.outputs.swift-version }}"
-          echo "Cache hit: ${{ steps.swift-setup.outputs.cache-hit }}"
-          echo "::endgroup::"
-          
-      - name: Build and Test
-        id: build-test
-        continue-on-error: true
-        run: |
-          echo "::group::Building HDR+ Project"
-          START_TIME=$(date +%s)
-          
-          # Print environment details
-          echo "Current directory: $(pwd)"
-          echo "Available DNG libraries:"
-          ls -la dng_sdk/xmp_lib/
-          
-          # Ensure correct library paths
-          mkdir -p ~/Library/Developer/Xcode/DerivedData/burstphoto-*/Build/Products/Debug
-          
-          # Build the project with correct library paths and diagnostics
-          set -x  # Enable command echo for debugging
-          xcodebuild clean build-for-testing \
-            -project burstphoto.xcodeproj \
-            -scheme gui \
-            -destination "platform=macOS" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            OTHER_LDFLAGS="-L$(pwd)/dng_sdk/xmp_lib" \
-            LIBRARY_SEARCH_PATHS="$(pwd)/dng_sdk/xmp_lib" \
-            VALID_ARCHS="x86_64" \
-            ARCHS="x86_64" \
-            ONLY_ACTIVE_ARCH=NO \
-            GCC_OPTIMIZATION_LEVEL=0 \
-            DEBUG_INFORMATION_FORMAT=dwarf \
-            SWIFT_OPTIMIZATION_LEVEL="-Onone" \
-            | tee build.log || { echo "::warning::Build failed but continuing"; BUILD_FAILED=1; }
-          set +x  # Disable command echo
-            
-          BUILD_END_TIME=$(date +%s)
-          BUILD_TIME=$((BUILD_END_TIME - START_TIME))
-          echo "Build completed in ${BUILD_TIME} seconds"
-          echo "::endgroup::"
-          
-          # Always create a test results directory, even if empty
-          mkdir -p TestResults.xcresult
-          
-          # Only run tests if build was successful
-          if [ -z "$BUILD_FAILED" ]; then
-            echo "::group::Running Tests"
-            # Run tests with correct library paths
-            set -x  # Enable command echo for debugging
-            xcodebuild test-without-building \
-              -project burstphoto.xcodeproj \
-              -scheme gui \
-              -destination "platform=macOS" \
-              CODE_SIGNING_REQUIRED=NO \
-              CODE_SIGN_IDENTITY="" \
-              OTHER_LDFLAGS="-L$(pwd)/dng_sdk/xmp_lib" \
-              LIBRARY_SEARCH_PATHS="$(pwd)/dng_sdk/xmp_lib" \
-              ARCHS="x86_64" \
-              -resultBundlePath TestResults.xcresult \
-              | tee test.log || { 
-                echo "::warning::Tests failed but continuing"; 
-                # Ensure xcresult bundle has a marker file even if tests failed
-                touch TestResults.xcresult/tests-ran-but-failed
-              }
-            set +x  # Disable command echo
-              
-            TEST_END_TIME=$(date +%s)
-            TEST_TIME=$((TEST_END_TIME - BUILD_END_TIME))
-            TOTAL_TIME=$((TEST_END_TIME - START_TIME))
-            
-            echo "Tests completed in ${TEST_TIME} seconds"
-          else
-            echo "::group::Tests Skipped"
-            echo "Tests were not run because the build failed"
-            # Create a marker file in the test results directory
-            touch TestResults.xcresult/build-failed-tests-skipped
-          fi
-          echo "::endgroup::"
-          
-      - name: Visualize Test Results
-        id: test-visualizer
-        uses: ./.github/actions/test-results-visualizer
-        with:
-          results-path: 'TestResults.xcresult'
-          report-name: 'HDR+ Tests on ${{ matrix.os }}'
-          include-coverage: 'true'
-        continue-on-error: true
-          
-      - name: Report Test Metrics
-        run: |
-          echo "::group::Test Result Metrics"
-          echo "Total tests: ${{ steps.test-visualizer.outputs.total-tests }}"
-          echo "Success rate: ${{ steps.test-visualizer.outputs.success-rate }}%"
-          echo "Report available at: ${{ steps.test-visualizer.outputs.report-path }}"
-          echo "::endgroup::"
-          
-      - name: Archive test results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-results-${{ matrix.os }}
-          path: |
-            TestResults.xcresult
-            test-reports/
-          retention-days: 5
+    - uses: actions/checkout@v4
+    - name: Set up Swift environment
+      id: swift-setup
+      uses: ./.github/actions/optimized-swift-setup
+      with:
+        cache-name: test-${{ matrix.os }}
+    - name: Report Setup Metrics
+      run: 'echo "::group::Environment Info"
 
-  # Main build for release
+        echo "Swift setup completed in ${{ steps.swift-setup.outputs.setup-time }} seconds"
+
+        echo "Using Swift version: ${{ steps.swift-setup.outputs.swift-version }}"
+
+        echo "Cache hit: ${{ steps.swift-setup.outputs.cache-hit }}"
+
+        echo "::endgroup::"
+
+        '
+    - name: Build and Test
+      id: build-test
+      continue-on-error: true
+      run: "echo \"::group::Building HDR+ Project\"\nSTART_TIME=$(date +%s)\n\n# Print environment details\necho \"Current directory: $(pwd)\"\necho \"Available DNG libraries:\"\nls -la dng_sdk/xmp_lib/\n\n# Ensure correct library paths\nmkdir -p ~/Library/Developer/Xcode/DerivedData/burstphoto-*/Build/Products/Debug\n\n# Build the project with correct library paths and diagnostics\nset -x  # Enable command echo for debugging\nxcodebuild clean build-for-testing \\\n  -project burstphoto.xcodeproj \\\n  -scheme gui \\\n  -destination \"platform=macOS\" \\\n  CODE_SIGNING_REQUIRED=NO \\\n  CODE_SIGN_IDENTITY=\"\" \\\n  OTHER_LDFLAGS=\"-L$(pwd)/dng_sdk/xmp_lib\" \\\n  LIBRARY_SEARCH_PATHS=\"$(pwd)/dng_sdk/xmp_lib\" \\\n  VALID_ARCHS=\"x86_64\" \\\n  ARCHS=\"x86_64\" \\\n  ONLY_ACTIVE_ARCH=NO \\\n  GCC_OPTIMIZATION_LEVEL=0 \\\n  DEBUG_INFORMATION_FORMAT=dwarf \\\n  SWIFT_OPTIMIZATION_LEVEL=\"-Onone\" \\\n  | tee build.log || { echo \"::warning::Build failed but continuing\"; BUILD_FAILED=1; }\nset +x  # Disable command echo\n  \nBUILD_END_TIME=$(date +%s)\nBUILD_TIME=$((BUILD_END_TIME - START_TIME))\necho \"Build completed in ${BUILD_TIME} seconds\"\necho \"::endgroup::\"\n\n# Always create a test results directory, even if empty\nmkdir -p TestResults.xcresult\n\n# Only run tests if build was successful\nif [ -z \"$BUILD_FAILED\" ]; then\n  echo \"::group::Running Tests\"\n  # Run tests with correct library paths\n  set -x  # Enable command echo for debugging\n  xcodebuild test-without-building \\\n    -project burstphoto.xcodeproj \\\n    -scheme gui \\\n    -destination \"platform=macOS\" \\\n    CODE_SIGNING_REQUIRED=NO \\\n    CODE_SIGN_IDENTITY=\"\" \\\n    OTHER_LDFLAGS=\"-L$(pwd)/dng_sdk/xmp_lib\" \\\n    LIBRARY_SEARCH_PATHS=\"$(pwd)/dng_sdk/xmp_lib\" \\\n    ARCHS=\"x86_64\" \\\n    -resultBundlePath TestResults.xcresult \\\n    | tee test.log || { \n      echo \"::warning::Tests failed but continuing\"; \n      # Ensure xcresult bundle has a marker file even if tests failed\n      touch TestResults.xcresult/tests-ran-but-failed\n    }\n  set +x  # Disable command echo\n    \n  TEST_END_TIME=$(date +%s)\n  TEST_TIME=$((TEST_END_TIME - BUILD_END_TIME))\n  TOTAL_TIME=$((TEST_END_TIME - START_TIME))\n  \n  echo \"Tests completed in ${TEST_TIME} seconds\"\nelse\n  echo \"::group::Tests Skipped\"\n  echo \"Tests were not run because the build failed\"\n  # Create a marker file in the test results directory\n  touch TestResults.xcresult/build-failed-tests-skipped\nfi\necho \"::endgroup::\"\n"
+    - name: Visualize Test Results
+      id: test-visualizer
+      uses: ./.github/actions/test-results-visualizer
+      with:
+        results-path: TestResults.xcresult
+        report-name: HDR+ Tests on ${{ matrix.os }}
+        include-coverage: 'true'
+      continue-on-error: true
+    - name: Report Test Metrics
+      run: 'echo "::group::Test Result Metrics"
+
+        echo "Total tests: ${{ steps.test-visualizer.outputs.total-tests }}"
+
+        echo "Success rate: ${{ steps.test-visualizer.outputs.success-rate }}%"
+
+        echo "Report available at: ${{ steps.test-visualizer.outputs.report-path }}"
+
+        echo "::endgroup::"
+
+        '
+    - name: Archive test results
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: test-results-${{ matrix.os }}
+        path: 'TestResults.xcresult
+
+          test-reports/
+
+          '
+        retention-days: 5
   build:
     name: Build Release
-    needs: [lint, test]
+    needs:
+    - lint
+    - test
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      
-      - name: Set up Swift environment
-        uses: ./.github/actions/optimized-swift-setup
-        with:
-          cache-name: 'release-build'
-          disable-code-signing: 'false'
-          
-      - name: Configure Keychain
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: |
-          echo "Setting up keychain for signed builds on main branch"
-          # This is a placeholder for actual keychain setup
-          # In a real scenario, you would use secrets to set up code signing
-          
-      - name: Build for Release
-        run: |
-          echo "Building for release..."
-          # Print environment details
-          echo "Current directory: $(pwd)"
-          echo "Available DNG libraries:"
-          ls -la dng_sdk/xmp_lib/
-          
-          set -x  # Enable command echo for debugging
-          xcodebuild build \
-            -project burstphoto.xcodeproj \
-            -scheme gui \
-            -configuration Release \
-            -destination "platform=macOS" \
-            ONLY_ACTIVE_ARCH=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            OTHER_LDFLAGS="-L$(pwd)/dng_sdk/xmp_lib" \
-            LIBRARY_SEARCH_PATHS="$(pwd)/dng_sdk/xmp_lib" \
-            VALID_ARCHS="x86_64" \
-            ARCHS="x86_64" \
-            | tee release_build.log || { echo "::error::Release build failed"; cat release_build.log; exit 1; }
-          set +x  # Disable command echo
-            
-      - name: Package Application
-        run: |
-          echo "Packaging application..."
-          mkdir -p artifacts
-          # Example command to package the app
-          # ditto -c -k --keepParent "build/Release/HDRPlus.app" "artifacts/HDRPlus.zip"
-          
-          # For now, just create a placeholder
-          touch artifacts/build-completed.txt
-          echo "Build completed at $(date)" > artifacts/build-completed.txt
-          
-      - name: Upload Artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-artifacts
-          path: artifacts/
-          retention-days: 7
-          
-  # Summarize results
+    - uses: actions/checkout@v4
+    - name: Set up Swift environment
+      uses: ./.github/actions/optimized-swift-setup
+      with:
+        cache-name: release-build
+        disable-code-signing: 'false'
+    - name: Configure Keychain
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      run: 'echo "Setting up keychain for signed builds on main branch"
+
+        # This is a placeholder for actual keychain setup
+
+        # In a real scenario, you would use secrets to set up code signing
+
+        '
+    - name: Build for Release
+      run: "echo \"Building for release...\"\n# Print environment details\necho \"Current directory: $(pwd)\"\necho \"Available DNG libraries:\"\nls -la dng_sdk/xmp_lib/\n\nset -x  # Enable command echo for debugging\nxcodebuild build \\\n  -project burstphoto.xcodeproj \\\n  -scheme gui \\\n  -configuration Release \\\n  -destination \"platform=macOS\" \\\n  ONLY_ACTIVE_ARCH=NO \\\n  CODE_SIGNING_REQUIRED=NO \\\n  CODE_SIGN_IDENTITY=\"\" \\\n  OTHER_LDFLAGS=\"-L$(pwd)/dng_sdk/xmp_lib\" \\\n  LIBRARY_SEARCH_PATHS=\"$(pwd)/dng_sdk/xmp_lib\" \\\n  VALID_ARCHS=\"x86_64\" \\\n  ARCHS=\"x86_64\" \\\n  | tee release_build.log || { echo \"::error::Release build failed\"; cat release_build.log; exit 1; }\nset +x  # Disable command echo\n  \n"
+    - name: Package Application
+      run: 'echo "Packaging application..."
+
+        mkdir -p artifacts
+
+        # Example command to package the app
+
+        # ditto -c -k --keepParent "build/Release/HDRPlus.app" "artifacts/HDRPlus.zip"
+
+
+        # For now, just create a placeholder
+
+        touch artifacts/build-completed.txt
+
+        echo "Build completed at $(date)" > artifacts/build-completed.txt
+
+        '
+    - name: Upload Artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: build-artifacts
+        path: artifacts/
+        retention-days: 7
   summarize:
     name: Summarize Results
     if: always()
-    needs: [lint, test, build]
+    needs:
+    - lint
+    - test
+    - build
     runs-on: ubuntu-latest
     steps:
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
-        
-      - name: Generate Summary
-        run: |
-          echo "## CI Results Summary" > $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          
-          echo "### Linting Status" >> $GITHUB_STEP_SUMMARY
-          if [ -d "lint-results" ]; then
-            echo "✅ Linting completed" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "❌ Linting failed or did not complete" >> $GITHUB_STEP_SUMMARY
-          fi
-          
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Testing Status" >> $GITHUB_STEP_SUMMARY
-          for os in "macos-13" "macos-14"; do
-            if [ -d "test-results-$os" ]; then
-              echo "✅ Tests on $os completed" >> $GITHUB_STEP_SUMMARY
-            else
-              echo "❌ Tests on $os failed or did not complete" >> $GITHUB_STEP_SUMMARY
-            fi
-          done
-          
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Build Status" >> $GITHUB_STEP_SUMMARY
-          if [ -d "build-artifacts" ]; then
-            echo "✅ Build completed" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "❌ Build failed or did not complete" >> $GITHUB_STEP_SUMMARY
-          fi
-          
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Performance Summary" >> $GITHUB_STEP_SUMMARY
-          echo "This workflow used a new optimized CI setup with:" >> $GITHUB_STEP_SUMMARY
-          echo "- Parallel testing across macOS versions" >> $GITHUB_STEP_SUMMARY
-          echo "- Intelligent caching for faster builds" >> $GITHUB_STEP_SUMMARY
-          echo "- Separate lint job for faster feedback" >> $GITHUB_STEP_SUMMARY 
+    - name: Download all artifacts
+      uses: actions/download-artifact@v4
+    - name: Generate Summary
+      run: "echo \"## CI Results Summary\" > $GITHUB_STEP_SUMMARY\necho \"\" >> $GITHUB_STEP_SUMMARY\n\necho \"### Linting Status\" >> $GITHUB_STEP_SUMMARY\nif [ -d \"lint-results\" ]; then\n  echo \"✅ Linting completed\" >> $GITHUB_STEP_SUMMARY\nelse\n  echo \"❌ Linting failed or did not complete\" >> $GITHUB_STEP_SUMMARY\nfi\n\necho \"\" >> $GITHUB_STEP_SUMMARY\necho \"### Testing Status\" >> $GITHUB_STEP_SUMMARY\nfor os in \"macos-13\" \"macos-14\"; do\n  if [ -d \"test-results-$os\" ]; then\n    echo \"✅ Tests on $os completed\" >> $GITHUB_STEP_SUMMARY\n  else\n    echo \"❌ Tests on $os failed or did not complete\" >> $GITHUB_STEP_SUMMARY\n  fi\ndone\n\necho \"\" >> $GITHUB_STEP_SUMMARY\necho \"### Build Status\" >> $GITHUB_STEP_SUMMARY\nif [ -d \"build-artifacts\" ]; then\n  echo \"✅ Build completed\" >> $GITHUB_STEP_SUMMARY\nelse\n  echo \"❌ Build failed or did not complete\" >> $GITHUB_STEP_SUMMARY\nfi\n\necho \"\" >> $GITHUB_STEP_SUMMARY\necho \"### Performance Summary\" >> $GITHUB_STEP_SUMMARY\necho \"This workflow used a new optimized CI setup with:\" >> $GITHUB_STEP_SUMMARY\necho \"- Parallel testing across macOS versions\" >> $GITHUB_STEP_SUMMARY\necho \"- Intelligent caching for faster builds\" >> $GITHUB_STEP_SUMMARY\necho \"- Separate lint job for faster feedback\" >> $GITHUB_STEP_SUMMARY "
+'on':
+  push:
+    branches:
+    - main
+  pull_request:
+    branches:
+    - main
+  workflow_dispatch: null

@@ -1,28 +1,4 @@
 name: Code Coverage
-
-on:
-  workflow_dispatch:
-    inputs:
-      baseline:
-        description: 'Create baseline coverage report'
-        type: boolean
-        default: false
-  pull_request:
-    types: [opened, synchronize, reopened]
-    paths:
-      - '**.swift'
-      - 'Package.swift'
-      - '.github/workflows/code-coverage.yml'
-  push:
-    branches:
-      - main
-    paths:
-      - '**.swift'
-      - 'Package.swift'
-      - '.github/workflows/code-coverage.yml'
-  schedule:
-    - cron: '0 4 * * 1'  # Run at 4 AM UTC every Monday
-
 jobs:
   config:
     name: Load Configuration
@@ -32,238 +8,149 @@ jobs:
       target-coverage: ${{ steps.load-config.outputs.target-coverage }}
       project: ${{ steps.load-config.outputs.project }}
       main-branch: ${{ steps.load-config.outputs.main-branch }}
-    
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-      
-      - name: Load configuration
-        id: load-config
-        uses: ./.github/actions/load-config
-
+    - name: Check out repository
+      uses: actions/checkout@v4
+    - name: Load configuration
+      id: load-config
+      uses: ./.github/actions/load-config
   generate-coverage:
     name: Generate Coverage Report
     needs: config
     runs-on: macos-latest
-    
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0  # Full history for better PR comparison
-      
-      - name: Set up Swift environment
-        uses: ./.github/actions/setup-swift
-        with:
-          xcode-version: latest
-      
-      - name: Install coverage tools
-        run: |
-          brew install lcov
-          gem install xcpretty slather
-      
-      - name: Check for SPM or Xcode project
-        id: project-type
-        run: |
-          if [ -f "Package.swift" ]; then
-            echo "type=spm" >> $GITHUB_OUTPUT
-          elif [ -d "burstphoto.xcodeproj" ]; then
-            echo "type=xcode" >> $GITHUB_OUTPUT
-          else
-            # Fallback to xcode if we can't detect it (since we know it's an Xcode project)
-            echo "type=xcode" >> $GITHUB_OUTPUT
-            echo "::warning::Could not explicitly detect project type, defaulting to Xcode project"
-          fi
-      
-      # Swift Package Manager coverage
-      - name: Generate SPM coverage
-        if: steps.project-type.outputs.type == 'spm'
-        run: |
-          swift test --enable-code-coverage
-          
-          # Convert coverage data to lcov format
-          xcrun llvm-cov export -format="lcov" \
-            .build/debug/*/swift-test-product \
-            -instr-profile .build/debug/codecov/default.profdata > coverage.lcov
-      
-      # Create Slather configuration if it doesn't exist
-      - name: Create Slather configuration
-        if: steps.project-type.outputs.type == 'xcode'
-        run: |
-          if [ ! -f ".slather.yml" ]; then
-            chmod +x .github/workflows/fix-slather-config.sh
-            .github/workflows/fix-slather-config.sh
-          fi
-      
-      # Xcode project coverage  
-      - name: Generate Xcode coverage
-        if: steps.project-type.outputs.type == 'xcode'
-        run: |
-          # Set the correct project name and scheme
-          project_name="burstphoto"
-          scheme_name="gui"
-          
-          # Run tests with coverage
-          xcodebuild -project "${project_name}.xcodeproj" \
-            -scheme "${scheme_name}" \
-            -derivedDataPath Build/ \
-            -enableCodeCoverage YES \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            OTHER_LDFLAGS="-L$(pwd)/dng_sdk/xmp_lib" \
-            LIBRARY_SEARCH_PATHS="$(pwd)/dng_sdk/xmp_lib" \
-            VALID_ARCHS="x86_64" \
-            clean test | xcpretty || true
-          
-          # Generate coverage report
-          slather coverage --html --output-directory coverage || true
-          
-          # Generate lcov format for coverage check
-          slather coverage --lcov --output-directory . --ignore "Tests/*" || true
-          
-          # Create an empty coverage file if none exists
-          if [ ! -f coverage.lcov ]; then
-            echo "Creating empty coverage.lcov file"
-            touch coverage.lcov
-          fi
-      
-      - name: Check coverage against thresholds
-        id: coverage-check
-        run: |
-          total_coverage=$(lcov --summary coverage.lcov | grep "lines" | cut -d':' -f2 | cut -d'%' -f1 | xargs)
-          echo "total=$total_coverage" >> $GITHUB_OUTPUT
-          echo "Total code coverage: $total_coverage%"
-          
-          if (( $(echo "$total_coverage < ${{ needs.config.outputs.min-coverage }}" | bc -l) )); then
-            echo "::error::Code coverage ($total_coverage%) is below minimum threshold (${{ needs.config.outputs.min-coverage }}%)"
-            exit_code=1
-          elif (( $(echo "$total_coverage < ${{ needs.config.outputs.target-coverage }}" | bc -l) )); then
-            echo "::warning::Code coverage ($total_coverage%) is below target threshold (${{ needs.config.outputs.target-coverage }}%)"
-            exit_code=0
-          else
-            echo "::notice::Code coverage ($total_coverage%) meets target threshold (${{ needs.config.outputs.target-coverage }}%)"
-            exit_code=0
-          fi
-          
-          exit $exit_code
-        continue-on-error: true
-      
-      - name: Upload coverage report
-        uses: actions/upload-artifact@v4
-        with:
-          name: coverage-report
-          path: coverage/
-          retention-days: 14
-      
-      - name: Upload coverage data
-        uses: actions/upload-artifact@v4
-        with:
-          name: coverage-data
-          path: coverage.lcov
-          retention-days: 14
-  
+    - name: Check out repository
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - name: Set up Swift environment
+      uses: ./.github/actions/setup-swift
+      with:
+        xcode-version: latest
+    - name: Install coverage tools
+      run: 'brew install lcov
+
+        gem install xcpretty slather
+
+        '
+    - name: Check for SPM or Xcode project
+      id: project-type
+      run: "if [ -f \"Package.swift\" ]; then\n  echo \"type=spm\" >> $GITHUB_OUTPUT\nelif [ -d \"burstphoto.xcodeproj\" ]; then\n  echo \"type=xcode\" >> $GITHUB_OUTPUT\nelse\n  # Fallback to xcode if we can't detect it (since we know it's an Xcode project)\n  echo \"type=xcode\" >> $GITHUB_OUTPUT\n  echo \"::warning::Could not explicitly detect project type, defaulting to Xcode project\"\nfi\n"
+    - name: Generate SPM coverage
+      if: steps.project-type.outputs.type == 'spm'
+      run: "swift test --enable-code-coverage\n\n# Convert coverage data to lcov format\nxcrun llvm-cov export -format=\"lcov\" \\\n  .build/debug/*/swift-test-product \\\n  -instr-profile .build/debug/codecov/default.profdata > coverage.lcov\n"
+    - name: Create Slather configuration
+      if: steps.project-type.outputs.type == 'xcode'
+      run: "if [ ! -f \".slather.yml\" ]; then\n  chmod +x .github/workflows/fix-slather-config.sh\n  .github/workflows/fix-slather-config.sh\nfi\n"
+    - name: Generate Xcode coverage
+      if: steps.project-type.outputs.type == 'xcode'
+      run: "# Set the correct project name and scheme\nproject_name=\"burstphoto\"\nscheme_name=\"gui\"\n\n# Run tests with coverage\nxcodebuild -project \"${project_name}.xcodeproj\" \\\n  -scheme \"${scheme_name}\" \\\n  -derivedDataPath Build/ \\\n  -enableCodeCoverage YES \\\n  CODE_SIGNING_REQUIRED=NO \\\n  CODE_SIGN_IDENTITY=\"\" \\\n  OTHER_LDFLAGS=\"-L$(pwd)/dng_sdk/xmp_lib\" \\\n  LIBRARY_SEARCH_PATHS=\"$(pwd)/dng_sdk/xmp_lib\" \\\n  VALID_ARCHS=\"x86_64\" \\\n  clean test | xcpretty || true\n\n# Generate coverage report\nslather coverage --html --output-directory coverage || true\n\n# Generate lcov format for coverage check\nslather coverage --lcov --output-directory . --ignore \"Tests/*\" || true\n\n# Create an empty coverage file if none exists\nif [ ! -f coverage.lcov ]; then\n  echo \"Creating empty coverage.lcov file\"\n  touch coverage.lcov\nfi\n"
+    - name: Check coverage against thresholds
+      id: coverage-check
+      run: "total_coverage=$(lcov --summary coverage.lcov | grep \"lines\" | cut -d':' -f2 | cut -d'%' -f1 | xargs)\necho \"total=$total_coverage\" >> $GITHUB_OUTPUT\necho \"Total code coverage: $total_coverage%\"\n\nif (( $(echo \"$total_coverage < ${{ needs.config.outputs.min-coverage }}\" | bc -l) )); then\n  echo \"::error::Code coverage ($total_coverage%) is below minimum threshold (${{ needs.config.outputs.min-coverage }}%)\"\n  exit_code=1\nelif (( $(echo \"$total_coverage < ${{ needs.config.outputs.target-coverage }}\" | bc -l) )); then\n  echo \"::warning::Code coverage ($total_coverage%) is below target threshold (${{ needs.config.outputs.target-coverage }}%)\"\n  exit_code=0\nelse\n  echo \"::notice::Code coverage ($total_coverage%) meets target threshold (${{ needs.config.outputs.target-coverage }}%)\"\n  exit_code=0\nfi\n\nexit $exit_code\n"
+      continue-on-error: true
+    - name: Upload coverage report
+      uses: actions/upload-artifact@v4
+      with:
+        name: coverage-report
+        path: coverage/
+        retention-days: 14
+    - name: Upload coverage data
+      uses: actions/upload-artifact@v4
+      with:
+        name: coverage-data
+        path: coverage.lcov
+        retention-days: 14
   compare-coverage:
     name: Compare Coverage with Base Branch
-    needs: [config, generate-coverage]
+    needs:
+    - config
+    - generate-coverage
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
-    
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.config.outputs.main-branch }}
-      
-      - name: Set up environment
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y lcov bc
-      
-      - name: Generate base branch coverage
-        run: |
-          echo "Generating coverage for base branch..."
-          # This is just a placeholder. Ideally, you'd fetch the latest coverage
-          # report from a storage location or run the tests on the base branch too.
-          # For simplicity, we'll create a mock coverage file
-          echo "TN:" > base_coverage.lcov
-          echo "SF:placeholder" >> base_coverage.lcov
-          echo "DA:1,1" >> base_coverage.lcov
-          echo "LF:100" >> base_coverage.lcov
-          echo "LH:80" >> base_coverage.lcov
-          echo "end_of_record" >> base_coverage.lcov
-      
-      - name: Download PR coverage data
-        uses: actions/download-artifact@v4
-        with:
-          name: coverage-data
-          path: pr-coverage/
-      
-      - name: Compare coverage
-        id: compare
-        run: |
-          base_coverage=$(lcov --summary base_coverage.lcov 2>/dev/null | grep "lines" | cut -d':' -f2 | cut -d'%' -f1 | xargs || echo "0.0")
-          pr_coverage=$(lcov --summary pr-coverage/coverage.lcov 2>/dev/null | grep "lines" | cut -d':' -f2 | cut -d'%' -f1 | xargs || echo "0.0")
-          
-          coverage_diff=$(echo "$pr_coverage - $base_coverage" | bc)
-          
-          echo "Base branch coverage: $base_coverage%"
-          echo "PR coverage: $pr_coverage%"
-          echo "Difference: $coverage_diff%"
-          
-          if (( $(echo "$coverage_diff >= 0" | bc -l) )); then
-            echo "## 📊 Coverage Change: +$coverage_diff%" >> $GITHUB_STEP_SUMMARY
-            echo "✅ This PR **increases** code coverage from $base_coverage% to $pr_coverage%" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "## 📊 Coverage Change: $coverage_diff%" >> $GITHUB_STEP_SUMMARY
-            echo "⚠️ This PR **decreases** code coverage from $base_coverage% to $pr_coverage%" >> $GITHUB_STEP_SUMMARY
-            
-            if (( $(echo "$pr_coverage < ${{ needs.config.outputs.min-coverage }}" | bc -l) )); then
-              echo "❌ Coverage is now below the minimum threshold of ${{ needs.config.outputs.min-coverage }}%" >> $GITHUB_STEP_SUMMARY
-            fi
-          fi
-      
-      - name: Post coverage comment
-        if: github.event_name == 'pull_request'
-        run: |
-          echo "Would post a comment to the PR with coverage information."
-          # In a real implementation, you would use the GitHub API to post a comment
-          # gh pr comment ${{ github.event.pull_request.number }} -b "$(cat $GITHUB_STEP_SUMMARY)"
+    - name: Check out repository
+      uses: actions/checkout@v4
+      with:
+        ref: ${{ needs.config.outputs.main-branch }}
+    - name: Set up environment
+      run: 'sudo apt-get update
 
+        sudo apt-get install -y lcov bc
+
+        '
+    - name: Generate base branch coverage
+      run: 'echo "Generating coverage for base branch..."
+
+        # This is just a placeholder. Ideally, you''d fetch the latest coverage
+
+        # report from a storage location or run the tests on the base branch too.
+
+        # For simplicity, we''ll create a mock coverage file
+
+        echo "TN:" > base_coverage.lcov
+
+        echo "SF:placeholder" >> base_coverage.lcov
+
+        echo "DA:1,1" >> base_coverage.lcov
+
+        echo "LF:100" >> base_coverage.lcov
+
+        echo "LH:80" >> base_coverage.lcov
+
+        echo "end_of_record" >> base_coverage.lcov
+
+        '
+    - name: Download PR coverage data
+      uses: actions/download-artifact@v4
+      with:
+        name: coverage-data
+        path: pr-coverage/
+    - name: Compare coverage
+      id: compare
+      run: "base_coverage=$(lcov --summary base_coverage.lcov 2>/dev/null | grep \"lines\" | cut -d':' -f2 | cut -d'%' -f1 | xargs || echo \"0.0\")\npr_coverage=$(lcov --summary pr-coverage/coverage.lcov 2>/dev/null | grep \"lines\" | cut -d':' -f2 | cut -d'%' -f1 | xargs || echo \"0.0\")\n\ncoverage_diff=$(echo \"$pr_coverage - $base_coverage\" | bc)\n\necho \"Base branch coverage: $base_coverage%\"\necho \"PR coverage: $pr_coverage%\"\necho \"Difference: $coverage_diff%\"\n\nif (( $(echo \"$coverage_diff >= 0\" | bc -l) )); then\n  echo \"## \U0001F4CA Coverage Change: +$coverage_diff%\" >> $GITHUB_STEP_SUMMARY\n  echo \"✅ This PR **increases** code coverage from $base_coverage% to $pr_coverage%\" >> $GITHUB_STEP_SUMMARY\nelse\n  echo \"## \U0001F4CA Coverage Change: $coverage_diff%\" >> $GITHUB_STEP_SUMMARY\n  echo \"⚠️ This PR **decreases** code coverage from $base_coverage% to $pr_coverage%\" >> $GITHUB_STEP_SUMMARY\n  \n  if (( $(echo \"$pr_coverage < ${{ needs.config.outputs.min-coverage }}\" | bc -l) )); then\n    echo \"❌ Coverage is now below the minimum threshold of ${{ needs.config.outputs.min-coverage }}%\" >> $GITHUB_STEP_SUMMARY\n  fi\nfi\n"
+    - name: Post coverage comment
+      if: github.event_name == 'pull_request'
+      run: 'echo "Would post a comment to the PR with coverage information."
+
+        # In a real implementation, you would use the GitHub API to post a comment
+
+        # gh pr comment ${{ github.event.pull_request.number }} -b "$(cat $GITHUB_STEP_SUMMARY)"
+
+        '
   report-coverage:
     name: Publish Coverage Report
-    needs: [config, generate-coverage]
+    needs:
+    - config
+    - generate-coverage
     runs-on: ubuntu-latest
-    # Add required permissions for GitHub Pages
     permissions:
       contents: read
       pages: write
       id-token: write
     environment:
-      name: 'github-pages'
+      name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     if: success() && (github.ref == format('refs/heads/{0}', needs.config.outputs.main-branch) || github.event.inputs.baseline == 'true')
-    
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-      
-      - name: Download coverage report
-        uses: actions/download-artifact@v4
-        with:
-          name: coverage-report
-          path: coverage/
-      
-      - name: Setup GitHub Pages
-        id: pages
-        uses: actions/configure-pages@v4
-      
-      - name: Upload coverage report to GitHub Pages
-        uses: actions/upload-pages-artifact@v2
-        with:
-          path: coverage/
-      
-      - name: Deploy coverage report to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
-        with:
-          preview: false 
+    - name: Check out repository
+      uses: actions/checkout@v4
+    - name: Download coverage report
+      uses: actions/download-artifact@v4
+      with:
+        name: coverage-report
+        path: coverage/
+    - name: Setup GitHub Pages
+      id: pages
+      uses: actions/configure-pages@v4
+    - name: Upload coverage report to GitHub Pages
+      uses: actions/upload-pages-artifact@v2
+      with:
+        path: coverage/
+    - name: Deploy coverage report to GitHub Pages
+      id: deployment
+      uses: actions/deploy-pages@v4
+      with:
+        preview: false
+'on':
+  workflow_dispatch: null

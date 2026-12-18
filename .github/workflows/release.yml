@@ -1,206 +1,69 @@
 name: Release
-
-on:
-  workflow_dispatch:
-    inputs:
-      version:
-        description: 'Version to release (e.g. 1.2.3)'
-        required: true
-      pre-release:
-        description: 'Mark as pre-release'
-        type: boolean
-        default: false
-      draft:
-        description: 'Create as draft release'
-        type: boolean
-        default: true
-
 jobs:
   create-release:
     name: Create Release
     runs-on: macos-latest
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          
-      - name: Validate version format
-        id: validate-version
-        run: |
-          VERSION="${{ github.event.inputs.version }}"
-          # Check if version matches semantic versioning format
-          if [[ ! $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]; then
-            echo "::error::Invalid version format. Please use semantic versioning (e.g. 1.2.3 or 1.2.3-beta.1)"
-            exit 1
-          fi
-          
-          # Extract version components
-          MAJOR=$(echo $VERSION | cut -d. -f1)
-          MINOR=$(echo $VERSION | cut -d. -f2)
-          PATCH=$(echo $VERSION | cut -d. -f3 | cut -d- -f1)
-          
-          # If pre-release tag exists, extract it
-          if [[ $VERSION == *-* ]]; then
-            PRERELEASE_TAG=$(echo $VERSION | cut -d- -f2-)
-            echo "PRERELEASE_TAG=$PRERELEASE_TAG" >> $GITHUB_ENV
-          fi
-          
-          # Output version components
-          echo "MAJOR=$MAJOR" >> $GITHUB_ENV
-          echo "MINOR=$MINOR" >> $GITHUB_ENV
-          echo "PATCH=$PATCH" >> $GITHUB_ENV
-          echo "Version components: $MAJOR.$MINOR.$PATCH"
-      
-      - name: Check for existing tag
-        id: check-tag
-        run: |
-          VERSION="${{ github.event.inputs.version }}"
-          if git rev-parse "v$VERSION" >/dev/null 2>&1; then
-            echo "::error::Tag v$VERSION already exists. Please choose a different version."
-            exit 1
-          fi
-      
-      - name: Set up Swift environment
-        uses: ./.github/actions/optimized-swift-setup
-        with:
-          cache-name: 'release'
-          
-      - name: Generate changelog
-        id: changelog
-        uses: ./.github/actions/changelog-generator
-        with:
-          output-file: 'CHANGELOG.md'
-          include-commit-body: 'true'
-          
-      - name: Build release artifacts
-        id: build
-        run: |
-          echo "Building release artifacts for v${{ github.event.inputs.version }}"
-          
-          # Create temp directory for artifacts
-          mkdir -p artifacts
-          
-          # Build for release
-          xcodebuild build \
-            -scheme HDRPlus \
-            -configuration Release \
-            -destination "platform=macOS" \
-            MARKETING_VERSION="${{ github.event.inputs.version }}" \
-            CURRENT_PROJECT_VERSION="${{ env.MAJOR }}${{ env.MINOR }}${{ env.PATCH }}" \
-            CODE_SIGNING_REQUIRED=NO
-            
-          # Package the application
-          APP_PATH=$(find ~/Library/Developer/Xcode/DerivedData -name "*.app" -not -path "*/Archive/*" | head -1)
-          
-          if [[ -z "$APP_PATH" ]]; then
-            echo "::error::Could not find built application"
-            exit 1
-          fi
-          
-          # Create ZIP archive
-          cd "$(dirname "$APP_PATH")"
-          APP_NAME=$(basename "$APP_PATH")
-          ZIP_NAME="HDRPlus-${{ github.event.inputs.version }}.zip"
-          
-          echo "Creating ZIP archive of $APP_NAME as $ZIP_NAME"
-          ditto -c -k --keepParent "$APP_NAME" "$GITHUB_WORKSPACE/artifacts/$ZIP_NAME"
-          
-          cd "$GITHUB_WORKSPACE"
-          echo "zip_path=artifacts/$ZIP_NAME" >> $GITHUB_OUTPUT
-          
-          # Create SHA256 checksums
-          cd artifacts
-          shasum -a 256 "$ZIP_NAME" > "$ZIP_NAME.sha256"
-          
-          echo "Artifacts created successfully:"
-          ls -la "$GITHUB_WORKSPACE/artifacts/"
-      
-      - name: Create release tag
-        id: create-tag
-        run: |
-          VERSION="${{ github.event.inputs.version }}"
-          git config --local user.name "GitHub Actions"
-          git config --local user.email "actions@github.com"
-          
-          echo "Creating tag v$VERSION"
-          git tag -a "v$VERSION" -m "Release v$VERSION"
-          
-          # Don't push the tag yet - we'll do that after release creation
-      
-      - name: Create GitHub Release
-        id: create-release
-        uses: actions/github-script@v7
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          script: |
-            const fs = require('fs');
-            
-            // Read changelog
-            let changelogContent;
-            try {
-              changelogContent = fs.readFileSync('CHANGELOG.md', 'utf8');
-            } catch (error) {
-              console.log('Error reading changelog:', error);
-              changelogContent = 'No changelog available';
-            }
-            
-            const version = '${{ github.event.inputs.version }}';
-            const isDraft = ${{ github.event.inputs.draft }};
-            const isPrerelease = ${{ github.event.inputs.pre-release }};
-            
-            // Create release
-            console.log(`Creating ${isDraft ? 'draft ' : ''}${isPrerelease ? 'pre-release' : 'release'} v${version}`);
-            
-            const release = await github.rest.repos.createRelease({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              tag_name: `v${version}`,
-              name: `v${version}`,
-              body: changelogContent,
-              draft: isDraft,
-              prerelease: isPrerelease,
-              generate_release_notes: false
-            });
-            
-            console.log(`Release created: ${release.data.html_url}`);
-            return release.data;
-              
-      - name: Upload Release Assets
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_ID: ${{ fromJSON(steps.create-release.outputs.result).id }}
-        run: |
-          echo "Uploading assets to release $RELEASE_ID"
-          
-          # Upload the zip file
-          ZIP_PATH="${{ steps.build.outputs.zip_path }}"
-          ZIP_NAME=$(basename "$ZIP_PATH")
-          
-          echo "Uploading $ZIP_PATH"
-          gh release upload "v${{ github.event.inputs.version }}" "$ZIP_PATH" --clobber
-          
-          # Upload checksum file
-          CHECKSUM_PATH="${{ steps.build.outputs.zip_path }}.sha256"
-          if [ -f "$CHECKSUM_PATH" ]; then
-            echo "Uploading $CHECKSUM_PATH"
-            gh release upload "v${{ github.event.inputs.version }}" "$CHECKSUM_PATH" --clobber
-          fi
-      
-      - name: Push Tag
-        if: ${{ !github.event.inputs.draft }}
-        run: |
-          echo "Pushing tag to repository"
-          git push origin "v${{ github.event.inputs.version }}"
-      
-      - name: Update CHANGELOG.md
-        if: ${{ !github.event.inputs.draft }}
-        run: |
-          echo "Updating CHANGELOG.md in repository"
-          
-          # Check if file exists
-          if [ -f "CHANGELOG.md" ]; then
-            git add CHANGELOG.md
-            git commit -m "docs: update CHANGELOG.md for v${{ github.event.inputs.version }}"
-            git push origin HEAD:main
-          fi 
+    - name: Checkout code
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - name: Validate version format
+      id: validate-version
+      run: "VERSION=\"${{ github.event.inputs.version }}\"\n# Check if version matches semantic versioning format\nif [[ ! $VERSION =~ ^[0-9]+\\.[0-9]+\\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]; then\n  echo \"::error::Invalid version format. Please use semantic versioning (e.g. 1.2.3 or 1.2.3-beta.1)\"\n  exit 1\nfi\n\n# Extract version components\nMAJOR=$(echo $VERSION | cut -d. -f1)\nMINOR=$(echo $VERSION | cut -d. -f2)\nPATCH=$(echo $VERSION | cut -d. -f3 | cut -d- -f1)\n\n# If pre-release tag exists, extract it\nif [[ $VERSION == *-* ]]; then\n  PRERELEASE_TAG=$(echo $VERSION | cut -d- -f2-)\n  echo \"PRERELEASE_TAG=$PRERELEASE_TAG\" >> $GITHUB_ENV\nfi\n\n# Output version components\necho \"MAJOR=$MAJOR\" >> $GITHUB_ENV\necho \"MINOR=$MINOR\" >> $GITHUB_ENV\necho \"PATCH=$PATCH\" >> $GITHUB_ENV\necho \"Version components: $MAJOR.$MINOR.$PATCH\"\n"
+    - name: Check for existing tag
+      id: check-tag
+      run: "VERSION=\"${{ github.event.inputs.version }}\"\nif git rev-parse \"v$VERSION\" >/dev/null 2>&1; then\n  echo \"::error::Tag v$VERSION already exists. Please choose a different version.\"\n  exit 1\nfi\n"
+    - name: Set up Swift environment
+      uses: ./.github/actions/optimized-swift-setup
+      with:
+        cache-name: release
+    - name: Generate changelog
+      id: changelog
+      uses: ./.github/actions/changelog-generator
+      with:
+        output-file: CHANGELOG.md
+        include-commit-body: 'true'
+    - name: Build release artifacts
+      id: build
+      run: "echo \"Building release artifacts for v${{ github.event.inputs.version }}\"\n\n# Create temp directory for artifacts\nmkdir -p artifacts\n\n# Build for release\nxcodebuild build \\\n  -scheme HDRPlus \\\n  -configuration Release \\\n  -destination \"platform=macOS\" \\\n  MARKETING_VERSION=\"${{ github.event.inputs.version }}\" \\\n  CURRENT_PROJECT_VERSION=\"${{ env.MAJOR }}${{ env.MINOR }}${{ env.PATCH }}\" \\\n  CODE_SIGNING_REQUIRED=NO\n  \n# Package the application\nAPP_PATH=$(find ~/Library/Developer/Xcode/DerivedData -name \"*.app\" -not -path \"*/Archive/*\" | head -1)\n\nif [[ -z \"$APP_PATH\" ]]; then\n  echo \"::error::Could not find built application\"\n  exit 1\nfi\n\n# Create ZIP archive\ncd \"$(dirname \"$APP_PATH\")\"\nAPP_NAME=$(basename \"$APP_PATH\")\nZIP_NAME=\"HDRPlus-${{ github.event.inputs.version }}.zip\"\n\necho \"Creating ZIP archive of $APP_NAME as $ZIP_NAME\"\nditto -c -k --keepParent \"$APP_NAME\" \"$GITHUB_WORKSPACE/artifacts/$ZIP_NAME\"\n\ncd \"$GITHUB_WORKSPACE\"\necho \"zip_path=artifacts/$ZIP_NAME\" >> $GITHUB_OUTPUT\n\n# Create SHA256 checksums\ncd artifacts\nshasum -a 256 \"$ZIP_NAME\" > \"$ZIP_NAME.sha256\"\n\necho \"Artifacts created successfully:\"\nls -la \"$GITHUB_WORKSPACE/artifacts/\"\n"
+    - name: Create release tag
+      id: create-tag
+      run: 'VERSION="${{ github.event.inputs.version }}"
+
+        git config --local user.name "GitHub Actions"
+
+        git config --local user.email "actions@github.com"
+
+
+        echo "Creating tag v$VERSION"
+
+        git tag -a "v$VERSION" -m "Release v$VERSION"
+
+
+        # Don''t push the tag yet - we''ll do that after release creation
+
+        '
+    - name: Create GitHub Release
+      id: create-release
+      uses: actions/github-script@v7
+      with:
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+        script: "const fs = require('fs');\n\n// Read changelog\nlet changelogContent;\ntry {\n  changelogContent = fs.readFileSync('CHANGELOG.md', 'utf8');\n} catch (error) {\n  console.log('Error reading changelog:', error);\n  changelogContent = 'No changelog available';\n}\n\nconst version = '${{ github.event.inputs.version }}';\nconst isDraft = ${{ github.event.inputs.draft }};\nconst isPrerelease = ${{ github.event.inputs.pre-release }};\n\n// Create release\nconsole.log(`Creating ${isDraft ? 'draft ' : ''}${isPrerelease ? 'pre-release' : 'release'} v${version}`);\n\nconst release = await github.rest.repos.createRelease({\n  owner: context.repo.owner,\n  repo: context.repo.repo,\n  tag_name: `v${version}`,\n  name: `v${version}`,\n  body: changelogContent,\n  draft: isDraft,\n  prerelease: isPrerelease,\n  generate_release_notes: false\n});\n\nconsole.log(`Release created: ${release.data.html_url}`);\nreturn release.data;\n  \n"
+    - name: Upload Release Assets
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        RELEASE_ID: ${{ fromJSON(steps.create-release.outputs.result).id }}
+      run: "echo \"Uploading assets to release $RELEASE_ID\"\n\n# Upload the zip file\nZIP_PATH=\"${{ steps.build.outputs.zip_path }}\"\nZIP_NAME=$(basename \"$ZIP_PATH\")\n\necho \"Uploading $ZIP_PATH\"\ngh release upload \"v${{ github.event.inputs.version }}\" \"$ZIP_PATH\" --clobber\n\n# Upload checksum file\nCHECKSUM_PATH=\"${{ steps.build.outputs.zip_path }}.sha256\"\nif [ -f \"$CHECKSUM_PATH\" ]; then\n  echo \"Uploading $CHECKSUM_PATH\"\n  gh release upload \"v${{ github.event.inputs.version }}\" \"$CHECKSUM_PATH\" --clobber\nfi\n"
+    - name: Push Tag
+      if: ${{ !github.event.inputs.draft }}
+      run: 'echo "Pushing tag to repository"
+
+        git push origin "v${{ github.event.inputs.version }}"
+
+        '
+    - name: Update CHANGELOG.md
+      if: ${{ !github.event.inputs.draft }}
+      run: "echo \"Updating CHANGELOG.md in repository\"\n\n# Check if file exists\nif [ -f \"CHANGELOG.md\" ]; then\n  git add CHANGELOG.md\n  git commit -m \"docs: update CHANGELOG.md for v${{ github.event.inputs.version }}\"\n  git push origin HEAD:main\nfi "
+'on':
+  workflow_dispatch: null

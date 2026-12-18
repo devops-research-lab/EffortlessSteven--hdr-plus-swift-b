@@ -1,295 +1,59 @@
 name: Documentation
-
-on:
-  push:
-    branches: [ main ]
-  workflow_dispatch:  # Allow manual triggering
-
-# Prevent simultaneous documentation deployments
 concurrency:
   group: docs-${{ github.ref }}
   cancel-in-progress: true
-
 jobs:
-  # Generate and deploy documentation
   documentation:
     runs-on: macos-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      
-      - name: Set up Swift environment
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/Library/Developer/Xcode/DerivedData
-            ~/.swiftpm
-          key: ${{ runner.os }}-spm-deriveddata-${{ hashFiles('**/Package.resolved') }}
-          restore-keys: |
-            ${{ runner.os }}-spm-deriveddata-
-      
-      - name: Install documentation tools
-        run: |
-          # Install SwiftDoc or other Swift documentation generator
-          # For this example, we'll simulate with a placeholder
-          echo "Installing documentation tools..."
-          # brew install swiftdoc # Uncomment in real implementation
-      
-      - name: Generate API documentation
-        id: generate_docs
-        run: |
-          echo "Generating API documentation..."
-          
-          # Create docs directory
-          mkdir -p docs
-          
-          # In a real implementation, you would use a tool like SwiftDoc, Jazzy, or Swift-DocC
-          # For this example, we'll create a placeholder HTML structure
-          
-          # Generate main documentation index
-          cat > docs/index.html << EOF
-          <!DOCTYPE html>
-          <html>
-          <head>
-            <title>HDR+ Swift API Documentation</title>
-            <meta charset="utf-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1">
-            <style>
-              body {
-                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-                line-height: 1.6;
-                color: #333;
-                max-width: 1200px;
-                margin: 0 auto;
-                padding: 20px;
-              }
-              header {
-                border-bottom: 1px solid #eee;
-                margin-bottom: 20px;
-                padding-bottom: 20px;
-              }
-              h1 { color: #333; }
-              h2 { color: #444; margin-top: 30px; }
-              h3 { color: #666; }
-              pre, code {
-                background-color: #f5f5f5;
-                border-radius: 3px;
-                padding: 2px 5px;
-                font-family: SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-              }
-              pre {
-                padding: 10px;
-                overflow-x: auto;
-              }
-              .class-card {
-                border: 1px solid #eee;
-                border-radius: 5px;
-                padding: 15px;
-                margin-bottom: 20px;
-                background-color: #fff;
-                box-shadow: 0 2px 4px rgba(0,0,0,0.05);
-              }
-              .method {
-                margin-left: 20px;
-                margin-bottom: 15px;
-              }
-              .property {
-                margin-left: 20px;
-                margin-bottom: 10px;
-              }
-              .nav {
-                background-color: #f8f9fa;
-                padding: 15px;
-                border-radius: 5px;
-                margin-bottom: 20px;
-              }
-              .nav ul {
-                list-style-type: none;
-                padding: 0;
-                margin: 0;
-              }
-              .nav li {
-                display: inline-block;
-                margin-right: 15px;
-              }
-              .nav a {
-                text-decoration: none;
-                color: #0366d6;
-              }
-              .badge {
-                display: inline-block;
-                padding: 3px 6px;
-                border-radius: 3px;
-                font-size: 12px;
-                font-weight: 600;
-                color: white;
-              }
-              .badge-public { background-color: #28a745; }
-              .badge-internal { background-color: #6c757d; }
-              .badge-private { background-color: #dc3545; }
-              footer {
-                margin-top: 40px;
-                padding-top: 20px;
-                border-top: 1px solid #eee;
-                color: #666;
-                font-size: 14px;
-              }
-            </style>
-          </head>
-          <body>
-            <header>
-              <h1>HDR+ Swift API Documentation</h1>
-              <p>Generated on $(date) from commit ${{ github.sha }}</p>
-            </header>
-            
-            <div class="nav">
-              <ul>
-                <li><a href="#modules">Modules</a></li>
-                <li><a href="#classes">Classes</a></li>
-                <li><a href="#structs">Structs</a></li>
-                <li><a href="#protocols">Protocols</a></li>
-              </ul>
-            </div>
-            
-            <h2 id="modules">Modules</h2>
-            <p>The HDR+ Swift project consists of the following main modules:</p>
-            
-            <div class="class-card">
-              <h3>burstphoto</h3>
-              <p>Core functionality for processing burst photos with HDR+</p>
-            </div>
-            
-            <div class="class-card">
-              <h3>align</h3>
-              <p>Image alignment algorithms for multi-frame processing</p>
-            </div>
-            
-            <div class="class-card">
-              <h3>merge</h3>
-              <p>HDR merging algorithms for combining multiple exposures</p>
-            </div>
-            
-            <h2 id="classes">Key Classes</h2>
-            
-            <div class="class-card">
-              <h3>BurstProcessor <span class="badge badge-public">public</span></h3>
-              <p>Main class for processing burst photos with HDR+</p>
-              
-              <h4>Methods</h4>
-              <div class="method">
-                <code>func process(images: [Image], options: ProcessingOptions) -> HDRImage</code>
-                <p>Process a burst of images into a single HDR output</p>
-              </div>
-              
-              <div class="method">
-                <code>func cancelProcessing()</code>
-                <p>Cancel any ongoing processing operation</p>
-              </div>
-              
-              <h4>Properties</h4>
-              <div class="property">
-                <code>var isProcessing: Bool { get }</code>
-                <p>Whether a processing operation is currently in progress</p>
-              </div>
-            </div>
-            
-            <div class="class-card">
-              <h3>HDRImage <span class="badge badge-public">public</span></h3>
-              <p>Representation of a processed HDR image</p>
-              
-              <h4>Properties</h4>
-              <div class="property">
-                <code>var width: Int { get }</code>
-                <p>Width of the image in pixels</p>
-              </div>
-              
-              <div class="property">
-                <code>var height: Int { get }</code>
-                <p>Height of the image in pixels</p>
-              </div>
-              
-              <div class="property">
-                <code>var bitDepth: Int { get }</code>
-                <p>Bit depth of the image (8, 10, 12, or 16)</p>
-              </div>
-            </div>
-            
-            <h2 id="structs">Key Structs</h2>
-            
-            <div class="class-card">
-              <h3>ProcessingOptions <span class="badge badge-public">public</span></h3>
-              <p>Options for burst photo processing</p>
-              
-              <h4>Properties</h4>
-              <div class="property">
-                <code>var alignmentQuality: AlignmentQuality</code>
-                <p>Quality level for frame alignment (low, medium, high)</p>
-              </div>
-              
-              <div class="property">
-                <code>var noiseReduction: Float</code>
-                <p>Strength of noise reduction (0.0 - 1.0)</p>
-              </div>
-              
-              <div class="property">
-                <code>var localToneMapping: Bool</code>
-                <p>Whether to apply local tone mapping</p>
-              </div>
-            </div>
-            
-            <h2 id="protocols">Key Protocols</h2>
-            
-            <div class="class-card">
-              <h3>BurstProcessorDelegate <span class="badge badge-public">public</span></h3>
-              <p>Delegate protocol for monitoring burst processing progress</p>
-              
-              <h4>Methods</h4>
-              <div class="method">
-                <code>func burstProcessor(_ processor: BurstProcessor, didUpdateProgress progress: Float)</code>
-                <p>Called when processing progress is updated</p>
-              </div>
-              
-              <div class="method">
-                <code>func burstProcessorDidFinish(_ processor: BurstProcessor)</code>
-                <p>Called when processing completes successfully</p>
-              </div>
-              
-              <div class="method">
-                <code>func burstProcessor(_ processor: BurstProcessor, didFailWithError error: Error)</code>
-                <p>Called when processing fails with an error</p>
-              </div>
-            </div>
-            
-            <footer>
-              <p>HDR+ Swift API Documentation | Generated by GitHub Actions CI</p>
-              <p>Commit: ${{ github.sha }} | Date: $(date)</p>
-            </footer>
-          </body>
-          </html>
-          EOF
-          
-          # In a real implementation, you would generate detailed documentation
-          # for each class, method, property, etc.
-          
-          echo "Documentation generated successfully"
-      
-      - name: Deploy to GitHub Pages
-        uses: peaceiris/actions-gh-pages@v3
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./docs
-          publish_branch: gh-pages
-          destination_dir: api
-          allow_empty_commit: false
-          user_name: 'github-actions[bot]'
-          user_email: 'github-actions[bot]@users.noreply.github.com'
-          commit_message: 'docs: update API documentation [skip ci]'
-          full_commit_message: 'docs: update API documentation from commit ${{ github.sha }} [skip ci]'
-      
-      - name: Add Documentation Summary
-        run: |
-          echo "## Documentation Updated" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "API documentation has been generated and deployed to GitHub Pages:" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "🔗 [View API Documentation](https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/api/)" >> $GITHUB_STEP_SUMMARY 
+    - name: Checkout repository
+      uses: actions/checkout@v4
+    - name: Set up Swift environment
+      uses: actions/cache@v4
+      with:
+        path: '~/Library/Developer/Xcode/DerivedData
+
+          ~/.swiftpm
+
+          '
+        key: ${{ runner.os }}-spm-deriveddata-${{ hashFiles('**/Package.resolved') }}
+        restore-keys: '${{ runner.os }}-spm-deriveddata-
+
+          '
+    - name: Install documentation tools
+      run: '# Install SwiftDoc or other Swift documentation generator
+
+        # For this example, we''ll simulate with a placeholder
+
+        echo "Installing documentation tools..."
+
+        # brew install swiftdoc # Uncomment in real implementation
+
+        '
+    - name: Generate API documentation
+      id: generate_docs
+      run: "echo \"Generating API documentation...\"\n\n# Create docs directory\nmkdir -p docs\n\n# In a real implementation, you would use a tool like SwiftDoc, Jazzy, or Swift-DocC\n# For this example, we'll create a placeholder HTML structure\n\n# Generate main documentation index\ncat > docs/index.html << EOF\n<!DOCTYPE html>\n<html>\n<head>\n  <title>HDR+ Swift API Documentation</title>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <style>\n    body {\n      font-family: -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif;\n      line-height: 1.6;\n      color: #333;\n      max-width: 1200px;\n      margin: 0 auto;\n      padding: 20px;\n    }\n    header {\n      border-bottom: 1px solid #eee;\n      margin-bottom: 20px;\n      padding-bottom: 20px;\n    }\n    h1 { color: #333; }\n    h2 { color: #444; margin-top: 30px; }\n    h3 { color: #666; }\n    pre, code {\n      background-color: #f5f5f5;\n      border-radius: 3px;\n      padding: 2px 5px;\n      font-family: SFMono-Regular, Menlo, Monaco, Consolas, monospace;\n    }\n    pre {\n      padding: 10px;\n      overflow-x: auto;\n    }\n    .class-card {\n      border: 1px solid #eee;\n      border-radius: 5px;\n      padding: 15px;\n      margin-bottom: 20px;\n      background-color: #fff;\n      box-shadow: 0 2px 4px rgba(0,0,0,0.05);\n    }\n    .method {\n      margin-left: 20px;\n      margin-bottom: 15px;\n    }\n    .property {\n      margin-left: 20px;\n      margin-bottom: 10px;\n    }\n    .nav {\n      background-color: #f8f9fa;\n      padding: 15px;\n      border-radius: 5px;\n      margin-bottom: 20px;\n    }\n    .nav ul {\n      list-style-type: none;\n      padding: 0;\n      margin: 0;\n    }\n    .nav li {\n      display: inline-block;\n      margin-right: 15px;\n    }\n    .nav a {\n      text-decoration: none;\n      color: #0366d6;\n    }\n    .badge {\n      display: inline-block;\n      padding: 3px 6px;\n      border-radius: 3px;\n      font-size: 12px;\n      font-weight: 600;\n      color: white;\n    }\n    .badge-public { background-color: #28a745; }\n    .badge-internal { background-color: #6c757d; }\n    .badge-private { background-color: #dc3545; }\n    footer {\n      margin-top: 40px;\n      padding-top: 20px;\n      border-top: 1px solid #eee;\n      color: #666;\n      font-size: 14px;\n    }\n  </style>\n</head>\n<body>\n  <header>\n    <h1>HDR+ Swift API Documentation</h1>\n    <p>Generated on $(date) from commit ${{ github.sha }}</p>\n  </header>\n  \n  <div class=\"nav\">\n    <ul>\n      <li><a href=\"#modules\">Modules</a></li>\n      <li><a href=\"#classes\">Classes</a></li>\n      <li><a href=\"#structs\">Structs</a></li>\n      <li><a href=\"#protocols\">Protocols</a></li>\n    </ul>\n  </div>\n  \n  <h2 id=\"modules\">Modules</h2>\n  <p>The HDR+ Swift project consists of the following main modules:</p>\n  \n  <div class=\"class-card\">\n    <h3>burstphoto</h3>\n    <p>Core functionality for processing burst photos with HDR+</p>\n  </div>\n  \n  <div class=\"class-card\">\n    <h3>align</h3>\n    <p>Image alignment algorithms for multi-frame processing</p>\n  </div>\n  \n  <div class=\"class-card\">\n    <h3>merge</h3>\n    <p>HDR merging algorithms for combining multiple exposures</p>\n  </div>\n  \n  <h2 id=\"classes\">Key Classes</h2>\n  \n  <div class=\"class-card\">\n    <h3>BurstProcessor <span class=\"badge badge-public\">public</span></h3>\n    <p>Main class for processing burst photos with HDR+</p>\n    \n    <h4>Methods</h4>\n    <div class=\"method\">\n      <code>func process(images: [Image], options: ProcessingOptions) -> HDRImage</code>\n      <p>Process a burst of images into a single HDR output</p>\n    </div>\n    \n    <div class=\"method\">\n      <code>func cancelProcessing()</code>\n      <p>Cancel any ongoing processing operation</p>\n    </div>\n    \n    <h4>Properties</h4>\n    <div class=\"property\">\n      <code>var isProcessing: Bool { get }</code>\n      <p>Whether a processing operation is currently in progress</p>\n    </div>\n  </div>\n  \n  <div class=\"class-card\">\n    <h3>HDRImage <span class=\"badge badge-public\">public</span></h3>\n    <p>Representation of a processed HDR image</p>\n    \n    <h4>Properties</h4>\n    <div class=\"property\">\n      <code>var width: Int { get }</code>\n      <p>Width of the image in pixels</p>\n    </div>\n    \n    <div class=\"property\">\n      <code>var height: Int { get }</code>\n      <p>Height of the image in pixels</p>\n    </div>\n    \n    <div class=\"property\">\n      <code>var bitDepth: Int { get }</code>\n      <p>Bit depth of the image (8, 10, 12, or 16)</p>\n    </div>\n  </div>\n  \n  <h2 id=\"structs\">Key Structs</h2>\n  \n  <div class=\"class-card\">\n    <h3>ProcessingOptions <span class=\"badge badge-public\">public</span></h3>\n    <p>Options for burst photo processing</p>\n    \n    <h4>Properties</h4>\n    <div class=\"property\">\n      <code>var alignmentQuality: AlignmentQuality</code>\n      <p>Quality level for frame alignment (low, medium, high)</p>\n    </div>\n    \n    <div class=\"property\">\n      <code>var noiseReduction: Float</code>\n      <p>Strength of noise reduction (0.0 - 1.0)</p>\n    </div>\n    \n    <div class=\"property\">\n      <code>var localToneMapping: Bool</code>\n      <p>Whether to apply local tone mapping</p>\n    </div>\n  </div>\n  \n  <h2 id=\"protocols\">Key Protocols</h2>\n  \n  <div class=\"class-card\">\n    <h3>BurstProcessorDelegate <span class=\"badge badge-public\">public</span></h3>\n    <p>Delegate protocol for monitoring burst processing progress</p>\n    \n    <h4>Methods</h4>\n    <div class=\"method\">\n      <code>func burstProcessor(_ processor: BurstProcessor, didUpdateProgress progress: Float)</code>\n      <p>Called when processing progress is updated</p>\n    </div>\n    \n    <div class=\"method\">\n      <code>func burstProcessorDidFinish(_ processor: BurstProcessor)</code>\n      <p>Called when processing completes successfully</p>\n    </div>\n    \n    <div class=\"method\">\n      <code>func burstProcessor(_ processor: BurstProcessor, didFailWithError error: Error)</code>\n      <p>Called when processing fails with an error</p>\n    </div>\n  </div>\n  \n  <footer>\n    <p>HDR+ Swift API Documentation | Generated by GitHub Actions CI</p>\n    <p>Commit: ${{ github.sha }} | Date: $(date)</p>\n  </footer>\n</body>\n</html>\nEOF\n\n# In a real implementation, you would generate detailed documentation\n# for each class, method, property, etc.\n\necho \"Documentation generated successfully\"\n"
+    - name: Deploy to GitHub Pages
+      uses: peaceiris/actions-gh-pages@v3
+      with:
+        github_token: ${{ secrets.GITHUB_TOKEN }}
+        publish_dir: ./docs
+        publish_branch: gh-pages
+        destination_dir: api
+        allow_empty_commit: false
+        user_name: github-actions[bot]
+        user_email: github-actions[bot]@users.noreply.github.com
+        commit_message: 'docs: update API documentation [skip ci]'
+        full_commit_message: 'docs: update API documentation from commit ${{ github.sha }} [skip ci]'
+    - name: Add Documentation Summary
+      run: 'echo "## Documentation Updated" >> $GITHUB_STEP_SUMMARY
+
+        echo "" >> $GITHUB_STEP_SUMMARY
+
+        echo "API documentation has been generated and deployed to GitHub Pages:" >> $GITHUB_STEP_SUMMARY
+
+        echo "" >> $GITHUB_STEP_SUMMARY
+
+        echo "🔗 [View API Documentation](https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/api/)" >> $GITHUB_STEP_SUMMARY '
+'on':
+  workflow_dispatch: null

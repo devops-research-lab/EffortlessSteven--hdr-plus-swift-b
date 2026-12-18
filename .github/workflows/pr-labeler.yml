@@ -1,180 +1,28 @@
 name: PR Labeler
-
-on:
-  pull_request:
-    types: [opened, synchronize, reopened]
-    
 permissions:
   contents: read
   pull-requests: write
-    
 jobs:
   label-pr:
     name: Analyze and Label PR
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          
-      - name: Check file changes
-        id: file-changes
-        run: |
-          echo "Analyzing PR changes..."
-          
-          # Get changed files
-          PR_BRANCH=$(echo ${{ github.event.pull_request.head.ref }})
-          BASE_BRANCH=$(echo ${{ github.event.pull_request.base.ref }})
-          
-          echo "PR branch: $PR_BRANCH"
-          echo "Base branch: $BASE_BRANCH"
-          
-          # Get file changes
-          ADDED_FILES=$(git diff --name-only --diff-filter=A origin/$BASE_BRANCH...origin/$PR_BRANCH || echo "")
-          MODIFIED_FILES=$(git diff --name-only --diff-filter=M origin/$BASE_BRANCH...origin/$PR_BRANCH || echo "")
-          ALL_CHANGED_FILES=$(git diff --name-only origin/$BASE_BRANCH...origin/$PR_BRANCH || echo "")
-          
-          # Initialize variables for labels
-          HAS_UI_CHANGES=false
-          HAS_CORE_CHANGES=false
-          HAS_TEST_CHANGES=false
-          HAS_DOC_CHANGES=false
-          HAS_CI_CHANGES=false
-          HAS_DEPENDENCIES_CHANGES=false
-          CHANGE_SIZE="size/small"
-          
-          # Set file count for size labeling
-          FILE_COUNT=$(echo "$ALL_CHANGED_FILES" | wc -l)
-          if [ $FILE_COUNT -gt 10 ]; then
-            CHANGE_SIZE="size/medium"
-          fi
-          if [ $FILE_COUNT -gt 30 ]; then
-            CHANGE_SIZE="size/large"
-          fi
-          
-          # Check for specific types of changes
-          echo "$ALL_CHANGED_FILES" | while read file; do
-            if [[ "$file" == *.swift && "$file" == */ui/* || "$file" == */view/* || "$file" == */ViewController* ]]; then
-              HAS_UI_CHANGES=true
-            fi
-            
-            if [[ "$file" == *.swift && "$file" == */core/* || "$file" == */model/* || "$file" == */util/* ]]; then
-              HAS_CORE_CHANGES=true
-            fi
-            
-            if [[ "$file" == */test/* || "$file" == *Test* || "$file" == *test_* ]]; then
-              HAS_TEST_CHANGES=true
-            fi
-            
-            if [[ "$file" == *.md || "$file" == */docs/* || "$file" == *.rst || "$file" == */doc/* ]]; then
-              HAS_DOC_CHANGES=true
-            fi
-            
-            if [[ "$file" == */.github/* || "$file" == *workflow* || "$file" == *CI* || "$file" == *ci* ]]; then
-              HAS_CI_CHANGES=true
-            fi
-            
-            if [[ "$file" == */Podfile* || "$file" == *.podspec || "$file" == */Package.swift || "$file" == */Package.resolved ]]; then
-              HAS_DEPENDENCIES_CHANGES=true
-            fi
-          done
-          
-          # Create labels array
-          LABELS=($CHANGE_SIZE)
-          
-          if [ "$HAS_UI_CHANGES" = true ]; then
-            LABELS+=("area/ui")
-          fi
-          
-          if [ "$HAS_CORE_CHANGES" = true ]; then
-            LABELS+=("area/core")
-          fi
-          
-          if [ "$HAS_TEST_CHANGES" = true ]; then
-            LABELS+=("area/testing")
-          fi
-          
-          if [ "$HAS_DOC_CHANGES" = true ]; then
-            LABELS+=("area/documentation")
-          fi
-          
-          if [ "$HAS_CI_CHANGES" = true ]; then
-            LABELS+=("area/ci")
-          fi
-          
-          if [ "$HAS_DEPENDENCIES_CHANGES" = true ]; then
-            LABELS+=("area/dependencies")
-          fi
-          
-          # Output labels as JSON array for the next step
-          echo "labels=$(echo "${LABELS[@]}" | jq -R -s -c 'split(" ")')" >> $GITHUB_OUTPUT
-          
-          echo "Detected labels: ${LABELS[@]}"
-      
-      - name: Apply Labels
-        uses: actions/github-script@v7
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          script: |
-            const labels = ${{ steps.file-changes.outputs.labels }};
-            
-            if (!labels || labels.length === 0) {
-              console.log('No labels to apply');
-              return;
-            }
-            
-            console.log(`Applying labels: ${labels.join(', ')}`);
-            
-            await github.rest.issues.addLabels({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-              labels: labels
-            });
-            
-            console.log('Labels applied successfully');
-            
-      - name: Add PR Comment with Analysis
-        if: success()
-        uses: actions/github-script@v7
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          script: |
-            const labels = ${{ steps.file-changes.outputs.labels }};
-            
-            if (!labels || labels.length === 0) {
-              return;
-            }
-            
-            const labelDescriptions = {
-              'area/ui': 'UI changes that might require visual review',
-              'area/core': 'Core functionality changes',
-              'area/testing': 'Test additions or modifications',
-              'area/documentation': 'Documentation updates',
-              'area/ci': 'CI/CD workflow changes',
-              'area/dependencies': 'Dependency updates',
-              'size/small': 'Small PR with limited scope',
-              'size/medium': 'Medium sized PR with broader changes',
-              'size/large': 'Large PR with significant changes'
-            };
-            
-            let body = `## PR Analysis
-            
-            This PR has been automatically labeled based on file changes:
-            
-            `;
-            
-            labels.forEach(label => {
-              body += `- **${label}**: ${labelDescriptions[label] || 'No description available'}\n`;
-            });
-            
-            body += `
-            
-            *Note: This is an automated analysis. Please verify the labels are correct.*`;
-            
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-              body: body
-            }); 
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - name: Check file changes
+      id: file-changes
+      run: "echo \"Analyzing PR changes...\"\n\n# Get changed files\nPR_BRANCH=$(echo ${{ github.event.pull_request.head.ref }})\nBASE_BRANCH=$(echo ${{ github.event.pull_request.base.ref }})\n\necho \"PR branch: $PR_BRANCH\"\necho \"Base branch: $BASE_BRANCH\"\n\n# Get file changes\nADDED_FILES=$(git diff --name-only --diff-filter=A origin/$BASE_BRANCH...origin/$PR_BRANCH || echo \"\")\nMODIFIED_FILES=$(git diff --name-only --diff-filter=M origin/$BASE_BRANCH...origin/$PR_BRANCH || echo \"\")\nALL_CHANGED_FILES=$(git diff --name-only origin/$BASE_BRANCH...origin/$PR_BRANCH || echo \"\")\n\n# Initialize variables for labels\nHAS_UI_CHANGES=false\nHAS_CORE_CHANGES=false\nHAS_TEST_CHANGES=false\nHAS_DOC_CHANGES=false\nHAS_CI_CHANGES=false\nHAS_DEPENDENCIES_CHANGES=false\nCHANGE_SIZE=\"size/small\"\n\n# Set file count for size labeling\nFILE_COUNT=$(echo \"$ALL_CHANGED_FILES\" | wc -l)\nif [ $FILE_COUNT -gt 10 ]; then\n  CHANGE_SIZE=\"size/medium\"\nfi\nif [ $FILE_COUNT -gt 30 ]; then\n  CHANGE_SIZE=\"size/large\"\nfi\n\n# Check for specific types of changes\necho \"$ALL_CHANGED_FILES\" | while read file; do\n  if [[ \"$file\" == *.swift && \"$file\" == */ui/* || \"$file\" == */view/* || \"$file\" == */ViewController* ]]; then\n    HAS_UI_CHANGES=true\n  fi\n  \n  if [[ \"$file\" == *.swift && \"$file\" == */core/* || \"$file\" == */model/* || \"$file\" == */util/* ]]; then\n    HAS_CORE_CHANGES=true\n  fi\n  \n  if [[ \"$file\" == */test/* || \"$file\" == *Test* || \"$file\" == *test_* ]]; then\n    HAS_TEST_CHANGES=true\n  fi\n  \n  if [[ \"$file\" == *.md || \"$file\" == */docs/* || \"$file\" == *.rst || \"$file\" == */doc/* ]]; then\n    HAS_DOC_CHANGES=true\n  fi\n  \n  if [[ \"$file\" == */.github/* || \"$file\" == *workflow* || \"$file\" == *CI* || \"$file\" == *ci* ]]; then\n    HAS_CI_CHANGES=true\n  fi\n  \n  if [[ \"$file\" == */Podfile* || \"$file\" == *.podspec || \"$file\" == */Package.swift || \"$file\" == */Package.resolved ]]; then\n    HAS_DEPENDENCIES_CHANGES=true\n  fi\ndone\n\n# Create labels array\nLABELS=($CHANGE_SIZE)\n\nif [ \"$HAS_UI_CHANGES\" = true ]; then\n  LABELS+=(\"area/ui\")\nfi\n\nif [ \"$HAS_CORE_CHANGES\" = true ]; then\n  LABELS+=(\"area/core\")\nfi\n\nif [ \"$HAS_TEST_CHANGES\" = true ]; then\n  LABELS+=(\"area/testing\")\nfi\n\nif [ \"$HAS_DOC_CHANGES\" = true ]; then\n  LABELS+=(\"area/documentation\")\nfi\n\nif [ \"$HAS_CI_CHANGES\" = true ]; then\n  LABELS+=(\"area/ci\")\nfi\n\nif [ \"$HAS_DEPENDENCIES_CHANGES\" = true ]; then\n  LABELS+=(\"area/dependencies\")\nfi\n\n# Output labels as JSON array for the next step\necho \"labels=$(echo \"${LABELS[@]}\" | jq -R -s -c 'split(\" \")')\" >> $GITHUB_OUTPUT\n\necho \"Detected labels: ${LABELS[@]}\"\n"
+    - name: Apply Labels
+      uses: actions/github-script@v7
+      with:
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+        script: "const labels = ${{ steps.file-changes.outputs.labels }};\n\nif (!labels || labels.length === 0) {\n  console.log('No labels to apply');\n  return;\n}\n\nconsole.log(`Applying labels: ${labels.join(', ')}`);\n\nawait github.rest.issues.addLabels({\n  owner: context.repo.owner,\n  repo: context.repo.repo,\n  issue_number: context.issue.number,\n  labels: labels\n});\n\nconsole.log('Labels applied successfully');\n"
+    - name: Add PR Comment with Analysis
+      if: success()
+      uses: actions/github-script@v7
+      with:
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+        script: "const labels = ${{ steps.file-changes.outputs.labels }};\n\nif (!labels || labels.length === 0) {\n  return;\n}\n\nconst labelDescriptions = {\n  'area/ui': 'UI changes that might require visual review',\n  'area/core': 'Core functionality changes',\n  'area/testing': 'Test additions or modifications',\n  'area/documentation': 'Documentation updates',\n  'area/ci': 'CI/CD workflow changes',\n  'area/dependencies': 'Dependency updates',\n  'size/small': 'Small PR with limited scope',\n  'size/medium': 'Medium sized PR with broader changes',\n  'size/large': 'Large PR with significant changes'\n};\n\nlet body = `## PR Analysis\n\nThis PR has been automatically labeled based on file changes:\n\n`;\n\nlabels.forEach(label => {\n  body += `- **${label}**: ${labelDescriptions[label] || 'No description available'}\\n`;\n});\n\nbody += `\n\n*Note: This is an automated analysis. Please verify the labels are correct.*`;\n\nawait github.rest.issues.createComment({\n  owner: context.repo.owner,\n  repo: context.repo.repo,\n  issue_number: context.issue.number,\n  body: body\n}); "
+'on':
+  workflow_dispatch: null
